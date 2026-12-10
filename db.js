@@ -1355,7 +1355,7 @@ window.listaeditores = function () {
 
 window.notedb = function () {
   if (!exist("Instruções SQL")) {
-    omninotebook("https://omnicode.vercel.app/canvas/sql.html", "Instruções SQL", "42%", "85%", "2%", "3%");
+    omninotebook("https://omnicode.vercel.app/canvas/sql.html", "Instruções SQL");
   }
   /* newidoc(`https://omnicode.vercel.app/notebook/?temptheme=${localStorage.getItem('infcanvas:theme')}&load=https://omnicode.vercel.app/canvas/sql.html`, "Instruções"); */
   center("Instruções SQL");
@@ -1363,7 +1363,7 @@ window.notedb = function () {
 
 window.notedatat = function () {
   if (!exist("Instruções DATAT")) {
-    omninotebook("https://omnicode.vercel.app/canvas/sobredatat.html", "Instruções DATAT", "42%", "85%", "50%", "3%");
+    omninotebook("https://omnicode.vercel.app/canvas/sobredatat.html", "Instruções DATAT");
   }
   /*
   newidoc(`https://omnicode.vercel.app/notebook/?temptheme=${localStorage.getItem('infcanvas:theme')}&load=https://omnicode.vercel.app/canvas/sobredatat.html`, "Instruções DATAT"); */
