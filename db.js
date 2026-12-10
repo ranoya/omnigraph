@@ -3,6 +3,7 @@ ungroovy();
 setTheme("Light");
 centerControls();
 setTransparentBackground();
+inertia();
 
 
 // =================================================================================================
@@ -1353,21 +1354,22 @@ window.listaeditores = function () {
   center("Editores de Código");
 }
 
+
 window.notedb = function () {
   if (!exist("Instruções SQL")) {
     omninotebook("https://omnicode.vercel.app/canvas/sql.html", "Instruções SQL");
   }
-  /* newidoc(`https://omnicode.vercel.app/notebook/?temptheme=${localStorage.getItem('infcanvas:theme')}&load=https://omnicode.vercel.app/canvas/sql.html`, "Instruções"); */
   center("Instruções SQL");
+  /* newidoc(`https://omnicode.vercel.app/notebook/?temptheme=${localStorage.getItem('infcanvas:theme')}&load=https://omnicode.vercel.app/canvas/sql.html`, "Instruções"); */
 }
 
 window.notedatat = function () {
   if (!exist("Instruções DATAT")) {
     omninotebook("https://omnicode.vercel.app/canvas/sobredatat.html", "Instruções DATAT");
   }
+  center("Instruções DATAT");
   /*
   newidoc(`https://omnicode.vercel.app/notebook/?temptheme=${localStorage.getItem('infcanvas:theme')}&load=https://omnicode.vercel.app/canvas/sobredatat.html`, "Instruções DATAT"); */
-  center("Instruções DATAT");
 }
 
 
@@ -1473,6 +1475,7 @@ notedb();
 
 notedatat();
 
+
 setPosition("Instruções DATAT", 900, 960, -990, 780);
 setPosition("Instruções SQL", 900, 960, -1020, -780);
 setPosition("Query 1", 540, 780, -60, -780);
@@ -1484,3 +1487,863 @@ setZoom(.6);
 setTimeout(function () {
   center("Planilha Simplificada");
 }, 1500);
+
+
+//
+// -- CODE EDITOR (v2) -------------------------------------------------------------------
+//
+// Editor de código para o Canvas Infinito, sem dependências (substitui o Ace).
+// O texto é digitado num <textarea> nativo (por isso o clique cai no lugar certo em
+// qualquer zoom) e a coloração de sintaxe é desenhada num <pre> logo atrás dele.
+//
+// Uso:  code()                      -> editor vazio (HTML)
+//       code(url, lingua)           -> carrega o arquivo da url
+//       code("<h1>oi</h1>", "html") -> se o 1º argumento for código (começa com "<" ou
+//                                      tem quebra de linha), ele entra direto no editor
+//       code(u, t, w, h, x, y)      -> tamanho/posição como em run()
+//
+// Linguagens: "html", "javascript" (js), "typescript" (ts), "P5", "canvas".
+//
+// Dentro do código executado:
+//   $_DATA            último dado recebido pela entrada (datain) do editor
+//   $_ONDATA(d)       se você definir essa função, ela é chamada a cada dado novo, sem reexecutar
+//   $_DATAOUT         atribuir um valor envia esse valor pela saída (dataout) do editor
+//                     (com var/sem declaração: a cada atribuição; com let/const: ao carregar e
+//                     sempre que a variável passar a apontar para outro valor)
+//   $_SEND(v)         envia v na hora pela saída do editor
+//
+// Atalhos no editor: Ctrl+Enter = Run (nova janela) · Ctrl+Shift+Enter = Run na mesma janela
+//                    Ctrl+S = Save · Ctrl+/ = comentar linhas · Tab / Shift+Tab = indentar
+//
+// Configuráveis:     window.codelivedelay = 1500   (ms de pausa na digitação antes do Live rodar)
+//                    window.CODE_LIBS.p5 / .typescript  (urls das bibliotecas)
+//
+(function () {
+  'use strict';
+
+  var CE = window.__ce = window.__ce || { eds: {}, runs: {}, edSeq: 0, runSeq: 0 };
+
+  window.CODE_LIBS = window.CODE_LIBS || {};
+  if (!window.CODE_LIBS.p5) window.CODE_LIBS.p5 = 'https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.0.0/p5.js';
+  if (!window.CODE_LIBS.typescript) window.CODE_LIBS.typescript = 'https://cdn.jsdelivr.net/npm/typescript@5.3.3/lib/typescript.js';
+  if (typeof window.codelivedelay !== 'number') window.codelivedelay = 1500;
+
+  var LANGS = [
+    { k: 'html', label: 'HTML', ext: 'html' },
+    { k: 'javascript', label: 'JS', ext: 'js' },
+    { k: 'typescript', label: 'TS', ext: 'ts' },
+    { k: 'P5', label: 'P5', ext: 'js' },
+    { k: 'canvas', label: 'Canvas', ext: 'js' }
+  ];
+  function normLang(t) {
+    var s = String(t || '').trim().toLowerCase();
+    if (s === 'js' || s === 'javascript') return 'javascript';
+    if (s === 'ts' || s === 'typescript') return 'typescript';
+    if (s === 'p5' || s === 'p5js' || s === 'p5.js') return 'P5';
+    if (s === 'canvas') return 'canvas';
+    return 'html';
+  }
+  function langFromFilename(name) {
+    var ext = (String(name).split('.').pop() || '').toLowerCase();
+    if (ext === 'ts') return 'typescript';
+    if (ext === 'js' || ext === 'mjs') return 'javascript';
+    if (ext === 'html' || ext === 'htm') return 'html';
+    return null;
+  }
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function span(c, t) { return '<span class="t-' + c + '">' + esc(t) + '</span>'; }
+  function set(words) { var o = Object.create(null); words.split(/\s+/).forEach(function (w) { if (w) o[w] = 1; }); return o; }
+  function hhmmss() { var d = new Date(); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return (n < 10 ? '0' : '') + n; }).join(':'); }
+
+  // ---------------------------------------------------------------- estilos
+  function injectCSS() {
+    if (document.getElementById('ce-style')) return;
+    var s = document.createElement('style');
+    s.id = 'ce-style';
+    s.textContent = [
+      '.ce-root{--ce-font:"Fira Code","JetBrains Mono","SF Mono",Menlo,Consolas,"Liberation Mono",monospace;position:absolute;inset:0;display:flex;flex-direction:column;background:var(--win-bg);color:var(--text);}',
+      '.ce-main{position:relative;flex:1;display:flex;min-height:0;overflow:hidden;}',
+      '.ce-gutter{flex:0 0 auto;position:relative;overflow:hidden;background:var(--win-header);color:var(--muted);border-right:1px solid var(--win-border);user-select:none;-webkit-user-select:none;}',
+      '.ce-gutter-in{padding:10px 8px 60px 10px;text-align:right;font:13px/20px var(--ce-font);will-change:transform;}',
+      '.ce-gutter-in div{height:20px;}',
+      '.ce-gutter-in div.ce-errline{color:#fff;background:#e5484d;border-radius:3px;padding:0 3px;margin-right:-3px;}',
+      '.ce-area{position:relative;flex:1;min-width:0;}',
+      '.ce-hl,.ce-ta{position:absolute;inset:0;margin:0;border:0;box-sizing:border-box;padding:10px 12px;font-family:var(--ce-font);font-size:14px;line-height:20px;tab-size:2;-moz-tab-size:2;white-space:pre;overflow-wrap:normal;word-break:normal;letter-spacing:0;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0;text-rendering:auto;}',
+      '.ce-hl{overflow:hidden;pointer-events:none;color:var(--text);padding-right:60px;padding-bottom:60px;}',
+      '.ce-ta{overflow:auto;resize:none;outline:none;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--text);}',
+      '.ce-ta::selection{background:color-mix(in srgb,var(--accent) 32%,transparent);color:transparent;-webkit-text-fill-color:transparent;}',
+      '.ce-bar{flex:0 0 auto;display:flex;align-items:center;gap:2px;height:30px;padding:0 6px;background:var(--win-header);border-top:1px solid var(--win-border);font:12.5px/1 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none;}',
+      '.ce-bar::-webkit-scrollbar{display:none;}',
+      '.ce-bar button{font:inherit;color:var(--text);background:transparent;border:0;border-radius:4px;padding:4px 8px;cursor:pointer;}',
+      '.ce-bar button:hover{background:var(--panel-border);}',
+      '.ce-bar button.on{background:var(--accent);color:var(--accent-text);}',
+      '.ce-bar .ce-sep{flex:0 0 1px;height:16px;background:var(--win-border);margin:0 4px;}',
+      '.ce-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px;background:var(--muted);opacity:.5;}',
+      '.ce-bar button.on .ce-dot{background:var(--accent-text);opacity:1;}',
+      '.ce-bar button.pending .ce-dot{animation:ce-pulse .5s ease-in-out infinite alternate;}',
+      '@keyframes ce-pulse{from{opacity:1}to{opacity:.15}}',
+      '.ce-status{margin-left:auto;padding-left:12px;color:var(--muted);}',
+      '.ce-status.ok{color:var(--accent);} .ce-status.err{color:#e5484d;}',
+      /* realce: tema escuro */
+      '.ce-dark .t-kw{color:#c792ea}.ce-dark .t-str{color:#c3e88d}.ce-dark .t-num{color:#f78c6c}.ce-dark .t-com{color:#7a80a3;font-style:italic}',
+      '.ce-dark .t-fn{color:#82aaff}.ce-dark .t-lit{color:#ff9cac}.ce-dark .t-bi{color:#ffcb6b}.ce-dark .t-type{color:#ffcb6b}',
+      '.ce-dark .t-tag{color:#f07178}.ce-dark .t-attr{color:#c792ea}.ce-dark .t-val{color:#c3e88d}.ce-dark .t-punc{color:#89ddff}',
+      '.ce-dark .t-prop{color:#82aaff}.ce-dark .t-sel{color:#f07178}.ce-dark .t-at{color:#c792ea}',
+      /* realce: tema claro */
+      '.ce-light .t-kw{color:#8250df}.ce-light .t-str{color:#0a7f3f}.ce-light .t-num{color:#b35900}.ce-light .t-com{color:#8a8f98;font-style:italic}',
+      '.ce-light .t-fn{color:#1f5fbf}.ce-light .t-lit{color:#c4314b}.ce-light .t-bi{color:#9a6700}.ce-light .t-type{color:#9a6700}',
+      '.ce-light .t-tag{color:#b31d28}.ce-light .t-attr{color:#6f42c1}.ce-light .t-val{color:#0a7f3f}.ce-light .t-punc{color:#57606a}',
+      '.ce-light .t-prop{color:#005cc5}.ce-light .t-sel{color:#b31d28}.ce-light .t-at{color:#8250df}',
+      '.t-dt{color:var(--accent);font-weight:700}',
+      /* console */
+      '.ce-con-wrap{position:absolute;inset:0;background:var(--win-bg);}',
+      '.ce-con{position:absolute;inset:0;overflow:auto;padding:6px 10px 10px;box-sizing:border-box;font:12.5px/1.45 "Fira Code","JetBrains Mono",Menlo,Consolas,monospace;color:var(--text);user-select:text;}',
+      '.ce-con div{white-space:pre-wrap;word-break:break-word;padding:2px 0;border-bottom:1px solid color-mix(in srgb,var(--win-border) 45%,transparent);}',
+      '.ce-con .ce-l-warn{color:#c08a00;}',
+      '.ce-con .ce-l-error{color:#e5484d;}',
+      '.ce-con .ce-l-info{color:var(--accent);}',
+      '.ce-con .ce-l-sys{color:var(--muted);font-style:italic;border-bottom:none;padding-top:6px;}',
+      '.ce-con-clear{position:absolute;top:4px;right:12px;z-index:1;font:11px system-ui,sans-serif;color:var(--muted);background:var(--win-header);border:1px solid var(--win-border);border-radius:4px;padding:2px 7px;cursor:pointer;opacity:.75;}',
+      '.ce-con-clear:hover{opacity:1;color:var(--text);}',
+      '.ce-run-body iframe{display:block;border:0;padding:0;margin:0;width:100%;height:100%;background:#fff;}',
+      '.doc-tab .ce-reload{font-size:14px;line-height:1;}'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
+
+  // ---------------------------------------------------------------- realce de sintaxe
+  var JS_KW = set('break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new of return static super switch throw try typeof var void while with yield async await');
+  var TS_KW = set('interface type enum implements declare namespace abstract private public protected readonly keyof infer is module never unknown any string number boolean object symbol bigint satisfies as');
+  var JS_LIT = set('true false null undefined NaN Infinity this');
+  var JS_BI = set('console window document Math JSON Array Object String Number Boolean Promise Date RegExp Map Set WeakMap WeakSet Symbol Error TypeError parseInt parseFloat isNaN setTimeout setInterval clearTimeout clearInterval requestAnimationFrame cancelAnimationFrame fetch alert localStorage sessionStorage navigator location globalThis structuredClone performance Intl URL Blob');
+  var P5_BI = set('setup draw preload createCanvas resizeCanvas background clear fill noFill stroke noStroke strokeWeight ellipse circle rect square line point triangle quad arc bezier curve beginShape endShape vertex curveVertex bezierVertex text textSize textAlign textFont textWidth translate rotate scale push pop random randomSeed noise noiseSeed map lerp lerpColor constrain dist sin cos tan atan atan2 radians degrees frameRate frameCount deltaTime millis width height mouseX mouseY pmouseX pmouseY mouseIsPressed mouseButton keyIsPressed keyIsDown key keyCode windowWidth windowHeight color colorMode red green blue alpha hue saturation brightness loop noLoop redraw image loadImage loadFont loadJSON loadStrings createVector createGraphics PI TWO_PI HALF_PI QUARTER_PI TAU floor ceil round abs min max sqrt sq pow exp log mousePressed mouseReleased mouseClicked mouseDragged mouseMoved mouseWheel keyPressed keyReleased keyTyped windowResized smooth noSmooth angleMode rectMode ellipseMode imageMode RGB HSB HSL DEGREES RADIANS CENTER CORNER CORNERS CLOSE LEFT RIGHT TOP BOTTOM blendMode tint noTint saveCanvas pixelDensity loadPixels updatePixels pixels get createSlider createButton createP createDiv select selectAll shuffle');
+  var DT = set('$_DATA $_DATAOUT $_SEND $_ONDATA');
+
+  var JS_RE = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|`(?:\\[\s\S]|[^`\\])*`?)|(0[xXbBoO][\da-fA-F_]+n?|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d+)?n?)|([A-Za-z_$À-￿][\w$À-￿]*)/g;
+
+  function hlJS(src, lang) {
+    var out = '', last = 0, m, isTS = lang === 'typescript', isP5 = lang === 'P5';
+    JS_RE.lastIndex = 0;
+    while ((m = JS_RE.exec(src))) {
+      out += esc(src.slice(last, m.index));
+      var t = m[0], c = '';
+      if (m[1]) c = 'com';
+      else if (m[2]) c = 'str';
+      else if (m[3]) c = 'num';
+      else {
+        var j = JS_RE.lastIndex; while (src.charCodeAt(j) === 32) j++;
+        var k = m.index - 1; while (k >= 0 && src.charCodeAt(k) === 32) k--;
+        var afterDot = src.charAt(k) === '.' && src.charAt(k - 1) !== '.';
+        if (DT[t]) c = 'dt';
+        else if (afterDot) c = src.charAt(j) === '(' ? 'fn' : 'prop';
+        else if (JS_KW[t] || (isTS && TS_KW[t])) c = 'kw';
+        else if (JS_LIT[t]) c = 'lit';
+        else if (isP5 && P5_BI[t]) c = 'bi';
+        else if (JS_BI[t]) c = 'bi';
+        else if (src.charAt(j) === '(') c = 'fn';
+        else if (/^[A-Z]/.test(t)) c = 'type';
+      }
+      out += c ? span(c, t) : esc(t);
+      last = JS_RE.lastIndex;
+    }
+    return out + esc(src.slice(last));
+  }
+
+  var CSS_RE = /(\/\*[\s\S]*?(?:\*\/|$))|("(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?)|(@[\w-]+)|(#[\da-fA-F]{3,8}\b)|(-?(?:\d+\.?\d*|\.\d+)(?:[a-zA-Z%]+)?)|([{}])|(!important)|([\w-]+)(?=\s*:)/g;
+  function hlCSS(src) {
+    var out = '', last = 0, m, depth = 0;
+    function gap(s) { out += (depth === 0 && /\S/.test(s)) ? span('sel', s) : esc(s); }
+    CSS_RE.lastIndex = 0;
+    while ((m = CSS_RE.exec(src))) {
+      gap(src.slice(last, m.index));
+      var t = m[0];
+      if (m[1]) out += span('com', t);
+      else if (m[2]) out += span('str', t);
+      else if (m[3]) out += span('at', t);
+      else if (m[4]) out += span(depth > 0 ? 'num' : 'sel', t);
+      else if (m[5]) out += depth > 0 ? span('num', t) : span('sel', t);
+      else if (m[6]) { if (t === '{') depth++; else depth = Math.max(0, depth - 1); out += span('punc', t); }
+      else if (m[7]) out += span('kw', t);
+      else out += span(depth > 0 ? 'prop' : 'sel', t);
+      last = CSS_RE.lastIndex;
+    }
+    gap(src.slice(last));
+    return out;
+  }
+
+  var HTML_NEXT = /<!--|<!doctype|<\/?[A-Za-z]|&#?\w+;/gi;
+  function hlHTML(src) {
+    var out = '', i = 0, n = src.length, lower = src.toLowerCase(), m;
+    while (i < n) {
+      HTML_NEXT.lastIndex = i;
+      m = HTML_NEXT.exec(src);
+      if (!m) { out += esc(src.slice(i)); break; }
+      out += esc(src.slice(i, m.index));
+      var p = m.index, t = m[0];
+      if (t === '<!--') {
+        var e = src.indexOf('-->', p + 4); e = e < 0 ? n : e + 3;
+        out += span('com', src.slice(p, e)); i = e; continue;
+      }
+      if (t.charAt(0) === '&') { out += span('num', t); i = p + t.length; continue; }
+      if (t.toLowerCase() === '<!doctype') {
+        var e2 = src.indexOf('>', p); e2 = e2 < 0 ? n : e2 + 1;
+        out += span('com', src.slice(p, e2)); i = e2; continue;
+      }
+      // tag
+      var isClose = src.charAt(p + 1) === '/';
+      var nm = /^<\/?([A-Za-z][\w:-]*)/.exec(src.slice(p, p + 80));
+      var name = nm[1].toLowerCase();
+      out += span('punc', isClose ? '</' : '<') + span('tag', nm[1]);
+      var j = p + nm[0].length, closed = false, attrs = '';
+      while (j < n) {
+        var c = src.charAt(j);
+        if (c === '>') { out += span('punc', '>'); j++; closed = true; break; }
+        if (c === '/' && src.charAt(j + 1) === '>') { out += span('punc', '/>'); j += 2; closed = true; break; }
+        if (c === '<') break;
+        if (/\s/.test(c)) { var k = j; while (k < n && /\s/.test(src.charAt(k))) k++; out += esc(src.slice(j, k)); j = k; continue; }
+        var k2 = j; while (k2 < n && !/[\s=>\/<]/.test(src.charAt(k2))) k2++;
+        if (k2 === j) { out += esc(c); j++; continue; }
+        attrs += ' ' + src.slice(j, k2).toLowerCase();
+        out += span('attr', src.slice(j, k2)); j = k2;
+        var eq = /^\s*=\s*/.exec(src.slice(j, j + 40));
+        if (eq) {
+          out += esc(eq[0]); j += eq[0].length;
+          var q = src.charAt(j), ve;
+          if (q === '"' || q === "'") { ve = src.indexOf(q, j + 1); ve = ve < 0 ? n : ve + 1; }
+          else { ve = j; while (ve < n && !/[\s>]/.test(src.charAt(ve))) ve++; }
+          var val = src.slice(j, ve);
+          attrs += '=' + val.toLowerCase();
+          out += span('val', val); j = ve;
+        }
+      }
+      i = j;
+      if (closed && !isClose && (name === 'script' || name === 'style')) {
+        var endTag = lower.indexOf('</' + name, i);
+        var stop = endTag < 0 ? n : endTag;
+        var inner = src.slice(i, stop);
+        var tm = /\btype=["']?([^"'\s]+)/.exec(attrs), ty = tm ? tm[1] : '';
+        if (name === 'style') out += hlCSS(inner);
+        else if (/typescript|\/ts$/.test(ty)) out += hlJS(inner, 'typescript');
+        else if (!ty || /javascript|ecmascript|module|babel|jsx/.test(ty)) out += hlJS(inner, 'javascript');
+        else out += esc(inner);
+        i = stop;
+      }
+    }
+    return out;
+  }
+
+  function highlight(src, lang) {
+    if (lang === 'html') return hlHTML(src);
+    return hlJS(src, lang);
+  }
+
+  // ---------------------------------------------------------------- edição de texto
+  function insertText(ta, text) {
+    ta.focus();
+    var ok = false;
+    try { ok = text === '' ? document.execCommand('delete', false) : document.execCommand('insertText', false, text); } catch (e) { ok = false; }
+    if (!ok) {
+      ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+  // limites das linhas inteiras que a seleção toca
+  function lineBlock(ta) {
+    var v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
+    var ls = v.lastIndexOf('\n', s - 1) + 1;
+    var le = (e > s && v.charAt(e - 1) === '\n') ? e - 1 : e;
+    le = v.indexOf('\n', le); if (le < 0) le = v.length;
+    return { v: v, s: s, e: e, ls: ls, le: le, text: v.slice(ls, le) };
+  }
+  function replaceBlock(ta, b, newText, firstDelta) {
+    ta.setSelectionRange(b.ls, b.le);
+    insertText(ta, newText);
+    var ns = Math.max(b.ls, b.s + firstDelta);
+    var ne = b.e + (newText.length - b.text.length);
+    if (b.s === b.e) ne = ns;
+    ta.setSelectionRange(ns, Math.max(ns, ne));
+  }
+  function indent(ta, out) {
+    if (!out && ta.selectionStart === ta.selectionEnd) { insertText(ta, '  '); return; }
+    var b = lineBlock(ta), lines = b.text.split('\n');
+    var nl = lines.map(function (l) { return out ? l.replace(/^( {1,2}|\t)/, '') : (b.s === b.e || l.length ? '  ' + l : l); });
+    replaceBlock(ta, b, nl.join('\n'), nl[0].length - lines[0].length);
+  }
+  function toggleComment(ta, lang) {
+    var b = lineBlock(ta), lines = b.text.split('\n'), nl;
+    var filled = lines.filter(function (l) { return /\S/.test(l); });
+    if (!filled.length) return;
+    if (lang === 'html') {
+      var allC = filled.every(function (l) { return /^\s*<!--[\s\S]*-->\s*$/.test(l); });
+      nl = lines.map(function (l) {
+        if (!/\S/.test(l)) return l;
+        return allC ? l.replace(/<!--\s?/, '').replace(/\s?-->(\s*)$/, '$1') : l.replace(/^(\s*)([\s\S]*)$/, '$1<!-- $2 -->');
+      });
+    } else {
+      var allJ = filled.every(function (l) { return /^\s*\/\//.test(l); });
+      var minInd = Math.min.apply(null, filled.map(function (l) { return l.match(/^\s*/)[0].length; }));
+      nl = lines.map(function (l) {
+        if (!/\S/.test(l)) return l;
+        return allJ ? l.replace(/^(\s*)\/\/ ?/, '$1') : l.slice(0, minInd) + '// ' + l.slice(minInd);
+      });
+    }
+    var txt = nl.join('\n');
+    ta.setSelectionRange(b.ls, b.le);
+    insertText(ta, txt);
+    ta.setSelectionRange(b.ls, b.ls + txt.length);
+  }
+  var VOID_TAGS = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i;
+  function newline(ta, lang) {
+    var v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
+    var ls = v.lastIndexOf('\n', s - 1) + 1;
+    var before = v.slice(ls, s);
+    var ind = before.match(/^[ \t]*/)[0];
+    var trimmed = before.replace(/\s+$/, '');
+    var prev = trimmed.slice(-1), next = v.charAt(e);
+    var pairs = { '{': '}', '[': ']', '(': ')' };
+    var opens = !!pairs[prev];
+    var closesNext = opens && next === pairs[prev];
+    if (!opens && lang === 'html') {
+      var mt = /<([A-Za-z][\w:-]*)(?:\s[^<>]*)?>$/.exec(trimmed);
+      if (mt && !VOID_TAGS.test(mt[1]) && !/\/>$/.test(trimmed)) { opens = true; closesNext = v.slice(e, e + 2) === '</'; }
+    }
+    if (opens && closesNext) {
+      insertText(ta, '\n' + ind + '  \n' + ind);
+      var pos = s + 1 + ind.length + 2;
+      ta.setSelectionRange(pos, pos);
+    } else if (opens) insertText(ta, '\n' + ind + '  ');
+    else insertText(ta, '\n' + ind);
+  }
+
+  // ---------------------------------------------------------------- janela do editor
+  function isDarkColor(css) {
+    var m = String(css).match(/rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/);
+    if (!m) return false;
+    return (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) < 128;
+  }
+
+  window.codeeditor = function (id, p) {
+    injectCSS();
+    p = p || {};
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.style.position = 'relative';
+    el.style.overflow = 'hidden';
+    var win = el.closest('.win');
+    var st = {
+      id: id, title: p.titulo || (win && win.dataset.name) || 'Code', lang: normLang(p.lingua),
+      runs: [], lastRun: null, live: false, timer: null, data: undefined, hasData: false,
+      errLine: 0, lineCount: -1, raf: 0, statusTimer: null
+    };
+    CE.eds[id] = st;
+
+    var langBtns = LANGS.map(function (L) {
+      return '<button data-lang="' + L.k + '" title="Linguagem: ' + L.k + '">' + L.label + '</button>';
+    }).join('');
+    el.innerHTML =
+      '<div class="ce-root">' +
+        '<div class="ce-main">' +
+          '<div class="ce-gutter"><div class="ce-gutter-in"></div></div>' +
+          '<div class="ce-area">' +
+            '<pre class="ce-hl" aria-hidden="true"></pre>' +
+            '<textarea class="ce-ta" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" wrap="off"></textarea>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ce-bar">' +
+          '<button data-act="run" title="Executa numa janela nova (Ctrl+Enter)">▶ Run</button>' +
+          '<button data-act="same" title="Executa de novo na última janela de execução deste editor (Ctrl+Shift+Enter)">▶ Same Window</button>' +
+          '<button data-act="live" title="Reexecuta na mesma janela quando você para de digitar"><span class="ce-dot"></span>Live</button>' +
+          '<span class="ce-sep"></span>' +
+          '<button data-act="load" title="Abrir arquivo do computador">Load</button>' +
+          '<button data-act="save" title="Salvar como arquivo (Ctrl+S)">Save</button>' +
+          '<span class="ce-sep"></span>' + langBtns +
+          '<span class="ce-status"></span>' +
+        '</div>' +
+      '</div>';
+
+    var root = el.querySelector('.ce-root');
+    var ta = st.ta = el.querySelector('.ce-ta');
+    var hl = st.hl = el.querySelector('.ce-hl');
+    var gutIn = st.gutIn = el.querySelector('.ce-gutter-in');
+    st.root = root;
+    st.statusEl = el.querySelector('.ce-status');
+    st.liveBtn = el.querySelector('[data-act="live"]');
+
+    function render() {
+      st.raf = 0;
+      var dark = isDarkColor(getComputedStyle(root).backgroundColor);
+      root.classList.toggle('ce-dark', dark);
+      root.classList.toggle('ce-light', !dark);
+      hl.innerHTML = highlight(ta.value, st.lang) + '\n';
+      renderGutter(st);
+      syncScroll();
+    }
+    st.render = function () { if (!st.raf) st.raf = requestAnimationFrame(render); };
+    function syncScroll() {
+      hl.scrollTop = ta.scrollTop;
+      hl.scrollLeft = ta.scrollLeft;
+      gutIn.style.transform = 'translateY(' + (-ta.scrollTop) + 'px)';
+    }
+
+    ta.addEventListener('input', function () {
+      st.errLine = 0;
+      st.render();
+      if (st.live) scheduleLive(st);
+    });
+    ta.addEventListener('scroll', syncScroll);
+    ta.addEventListener('focus', st.render);
+    ['keyup', 'click', 'select'].forEach(function (ev) { ta.addEventListener(ev, function () { showCursor(st); }); });
+    ta.addEventListener('keydown', function (e) {
+      var mod = e.ctrlKey || e.metaKey, k = e.key;
+      if (mod && k === 'Enter') { e.preventDefault(); execute(st, e.shiftKey); return; }
+      if (mod && !e.shiftKey && !e.altKey && (k === 's' || k === 'S')) { e.preventDefault(); saveFile(st); return; }
+      if (mod && (k === '/' || e.code === 'Slash')) { e.preventDefault(); toggleComment(ta, st.lang); return; }
+      if (k === 'Tab' && !mod && !e.altKey) { e.preventDefault(); indent(ta, e.shiftKey); return; }
+      if (k === 'Enter' && !mod && !e.altKey && !e.shiftKey && !e.isComposing) { e.preventDefault(); newline(ta, st.lang); return; }
+    });
+
+    el.querySelector('.ce-bar').addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.lang) { setLang(st, b.dataset.lang); ta.focus(); return; }
+      var a = b.dataset.act;
+      if (a === 'run') execute(st, false);
+      else if (a === 'same') execute(st, true);
+      else if (a === 'live') toggleLive(st);
+      else if (a === 'load') openFile(st);
+      else if (a === 'save') saveFile(st);
+    });
+
+    // entrada e saída de dados do próprio editor
+    if (typeof window.datain === 'function') {
+      st.inApi = window.datain(id, {
+        data: function (d, origem) {
+          st.data = d; st.hasData = true;
+          status(st, '↘ dado recebido' + (origem && origem.title ? ' de ' + origem.title : ''), 'ok');
+          pushData(st);
+        }
+      });
+    }
+    if (typeof window.dataout === 'function') st.outApi = window.dataout(id, '$_DATAOUT');
+
+    setLang(st, st.lang, true);
+    if (typeof p.texto === 'string') setValue(st, p.texto);
+    else if (p.loadcode) {
+      status(st, 'carregando ' + p.loadcode + '…');
+      fetch(p.loadcode).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      }).then(function (txt) {
+        setValue(st, txt);
+        status(st, '✓ carregado', 'ok');
+      }).catch(function (err) { status(st, '✗ não consegui carregar: ' + err.message, 'err'); });
+    }
+    render();
+    showCursor(st);
+  };
+
+  function renderGutter(st) {
+    var n = st.ta.value.split('\n').length;
+    if (n === st.lineCount && st.errLine === st.shownErr) return;
+    st.lineCount = n; st.shownErr = st.errLine;
+    var h = '';
+    for (var i = 1; i <= n; i++) h += i === st.errLine ? '<div class="ce-errline">' + i + '</div>' : '<div>' + i + '</div>';
+    st.gutIn.innerHTML = h;
+  }
+  function setValue(st, txt) {
+    st.ta.value = txt;
+    st.errLine = 0;
+    st.render();
+    if (st.live) scheduleLive(st);
+  }
+  function setLang(st, lang, silent) {
+    st.lang = normLang(lang);
+    [].forEach.call(st.root.querySelectorAll('[data-lang]'), function (b) { b.classList.toggle('on', b.dataset.lang === st.lang); });
+    if (st.lang === 'canvas' && st.live) toggleLive(st);
+    st.render();
+    if (!silent) status(st, 'linguagem: ' + st.lang);
+  }
+  function status(st, msg, kind) {
+    clearTimeout(st.statusTimer);
+    st.statusEl.textContent = msg;
+    st.statusEl.className = 'ce-status' + (kind ? ' ' + kind : '');
+    st.statusTimer = setTimeout(function () { showCursor(st, true); }, kind === 'err' ? 8000 : 3500);
+  }
+  function showCursor(st, force) {
+    if (!force && st.statusEl.className !== 'ce-status') return;
+    clearTimeout(st.statusTimer);
+    var v = st.ta.value, s = st.ta.selectionStart || 0;
+    var before = v.slice(0, s), ln = before.split('\n').length, col = s - before.lastIndexOf('\n');
+    st.statusEl.className = 'ce-status';
+    st.statusEl.textContent = 'Ln ' + ln + ', Col ' + col + (st.live ? ' · Live ' + (window.codelivedelay / 1000) + 's' : '');
+  }
+
+  // ---------------------------------------------------------------- Live
+  function toggleLive(st) {
+    if (!st.live && st.lang === 'canvas') { status(st, 'Live não roda no modo Canvas (o código iria direto para o ambiente a cada pausa)', 'err'); return; }
+    st.live = !st.live;
+    clearTimeout(st.timer);
+    st.liveBtn.classList.toggle('on', st.live);
+    st.liveBtn.classList.remove('pending');
+    if (st.live) execute(st, true);
+    showCursor(st, true);
+  }
+  function scheduleLive(st) {
+    clearTimeout(st.timer);
+    st.liveBtn.classList.add('pending');
+    st.timer = setTimeout(function () {
+      st.liveBtn.classList.remove('pending');
+      if (!document.getElementById(st.id)) { st.live = false; return; } // editor fechado
+      execute(st, true, true);
+    }, window.codelivedelay);
+  }
+
+  // ---------------------------------------------------------------- execução
+  function aliveRun(r) { return r && r.bodyId && document.getElementById(r.bodyId) ? r : null; }
+
+  function editorGeometry(st) {
+    var el = document.getElementById(st.id), win = el && el.closest('.win');
+    if (!win) return null;
+    var src = win.classList.contains('maximized') && win._restore ? win._restore : win.style;
+    return { x: parseFloat(src.left) || 0, y: parseFloat(src.top) || 0, w: parseFloat(src.width) || 600, h: parseFloat(src.height) || 400 };
+  }
+
+  function newRun(st) {
+    var n = CE.runSeq + 1;
+    while ((window.exist && (exist('Run ' + n) || exist('Output ' + n)))) n++;
+    CE.runSeq = n;
+    var r = { key: n, ed: st.id, title: 'Run ' + n, outTitle: 'Output ' + n, bodyId: null, consoleEl: null, doc: null };
+    CE.runs[n] = r;
+    var g = editorGeometry(st);
+    var open = st.runs.filter(aliveRun).length;
+    st.runs.push(r);
+    if (g) {
+      var rw = Math.max(320, Math.round(g.w * 0.9)), rh = Math.max(200, Math.round(g.h * 0.66));
+      var oh = Math.max(110, g.h - rh - 26);
+      var ox = Math.round(g.x + g.w + 56 + open * (rw + 56));
+      window.rundoc(r.title, 'codeout', { key: n }, rw, rh, ox, g.y);
+      window.run(r.outTitle, 'codeconsole', { key: n }, rw, oh, ox, g.y + rh + 26);
+    } else {
+      window.rundoc(r.title, 'codeout', { key: n });
+      window.run(r.outTitle, 'codeconsole', { key: n });
+    }
+    if (window.connect) { connect(st.title, r.title); connect(r.title, r.outTitle); }
+    return aliveRun(r);
+  }
+
+  // corpo da janela de execução (moldura "doc"), com o botão de recarregar na aba lateral
+  window.codeout = function (id, p) {
+    injectCSS();
+    var r = CE.runs[p && p.key];
+    var el = document.getElementById(id);
+    if (!el || !r) return;
+    el.classList.add('ce-run-body');
+    el.style.position = 'relative';
+    el.style.overflow = 'hidden';
+    r.bodyId = id;
+    var win = el.closest('.win'), tab = win && win.querySelector('.doc-tab');
+    if (tab) {
+      var b = document.createElement('button');
+      b.className = 'win-max ce-reload';
+      b.title = 'Recarregar (reinicia esta execução, sem trazer mudanças do editor)';
+      b.textContent = '↻';
+      b.addEventListener('click', function (e) { e.stopPropagation(); reload(r.key); });
+      tab.appendChild(b);
+    }
+  };
+
+  window.codeconsole = function (id, p) {
+    injectCSS();
+    var r = CE.runs[p && p.key];
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.style.position = 'relative';
+    el.style.overflow = 'hidden';
+    el.innerHTML = '<div class="ce-con-wrap"><div class="ce-con"></div><button class="ce-con-clear" title="Limpar o console">limpar</button></div>';
+    var con = el.querySelector('.ce-con');
+    el.querySelector('.ce-con-clear').addEventListener('click', function () { con.innerHTML = ''; });
+    if (r) r.consoleEl = con;
+  };
+
+  function conLine(r, level, text) {
+    var con = r && r.consoleEl;
+    if (!con || !con.isConnected) return;
+    var atBottom = con.scrollHeight - con.scrollTop - con.clientHeight < 30;
+    var d = document.createElement('div');
+    d.className = 'ce-l-' + level;
+    d.textContent = text.length > 20000 ? text.slice(0, 20000) + ' …' : text;
+    con.appendChild(d);
+    while (con.childNodes.length > 1500) con.removeChild(con.firstChild);
+    if (atBottom) con.scrollTop = con.scrollHeight;
+  }
+
+  function loadScript(url, ok, fail) {
+    var s = document.createElement('script');
+    s.src = url;
+    s.onload = ok;
+    s.onerror = function () { fail(new Error('não consegui carregar ' + url)); };
+    document.head.appendChild(s);
+  }
+  var tsWaiting = null;
+  function ensureTS(cb) {
+    if (window.ts && window.ts.transpileModule) return cb(null);
+    if (tsWaiting) { tsWaiting.push(cb); return; }
+    tsWaiting = [cb];
+    loadScript(window.CODE_LIBS.typescript, function () {
+      var w = tsWaiting; tsWaiting = null;
+      w.forEach(function (f) { f(window.ts ? null : new Error('TypeScript não ficou disponível')); });
+    }, function (err) { var w = tsWaiting; tsWaiting = null; w.forEach(function (f) { f(err); }); });
+  }
+
+  function transpile(st, code, cb) {
+    status(st, 'compilando TypeScript…');
+    ensureTS(function (err) {
+      if (err) return cb(err);
+      var res;
+      try {
+        res = ts.transpileModule(code, {
+          reportDiagnostics: true, fileName: 'codigo.ts',
+          compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext, removeComments: false }
+        });
+      } catch (e) { return cb(e); }
+      var diags = (res.diagnostics || []).map(function (d) {
+        var msg = ts.flattenDiagnosticMessageText(d.messageText, '\n');
+        var line = 0;
+        if (d.file && typeof d.start === 'number') line = d.file.getLineAndCharacterOfPosition(d.start).line + 1;
+        return { line: line, msg: msg };
+      });
+      cb(null, res.outputText, diags);
+    });
+  }
+
+  // ---- o que roda no começo de cada execução, dentro do iframe ----
+  // (vira uma única linha, para que a linha 1 do documento seja a linha 1 do seu código)
+  function IFRAME_HEADER(K) {
+    var P = parent.__ce;
+    function fmt(a) {
+      var seen = [];
+      if (typeof a === 'string') return a;
+      if (a === undefined) return 'undefined';
+      if (typeof a === 'function') return 'ƒ ' + (a.name || 'anônima') + '()';
+      if (typeof a === 'symbol' || typeof a === 'bigint') return String(a);
+      if (a && typeof a.message === 'string' && typeof a.name === 'string' && 'stack' in a) return a.name + ': ' + a.message;
+      if (a && a.nodeType === 1) return '<' + a.tagName.toLowerCase() + (a.id ? '#' + a.id : '') + '>';
+      try {
+        return JSON.stringify(a, function (k, v) {
+          if (typeof v === 'object' && v !== null) { if (seen.indexOf(v) !== -1) return '[circular]'; seen.push(v); }
+          if (typeof v === 'function') return 'ƒ';
+          if (typeof v === 'bigint') return String(v);
+          return v;
+        }, 1).replace(/\n\s*/g, ' ');
+      } catch (e) { return String(a); }
+    }
+    ['log', 'info', 'warn', 'error', 'debug'].forEach(function (l) {
+      var orig = console[l];
+      console[l] = function () {
+        var args = [].slice.call(arguments);
+        try { P.log(K, l, args.map(fmt).join(' ')); } catch (e) {}
+        if (orig) orig.apply(console, args);
+      };
+    });
+    window.onerror = function (msg, src, line, col) { try { P.err(K, String(msg), src, line, col); } catch (e) {} return false; };
+    window.addEventListener('unhandledrejection', function (ev) {
+      var r = ev.reason;
+      try { P.err(K, 'Promise rejeitada: ' + (r && r.message ? r.message : fmt(r)), '', 0, 0); } catch (e) {}
+    });
+    var D;
+    try { D = P.getData(K); D = (D === undefined) ? undefined : structuredClone(D); } catch (e) {}
+    window.$_DATA = D;
+    var cur, has = false, last;
+    function send(v) { has = true; last = v; try { P.emit(K, v); } catch (e) { console.error(e); } }
+    window.$_SEND = send;
+    Object.defineProperty(window, '$_DATAOUT', { configurable: true, get: function () { return cur; }, set: function (v) { cur = v; send(v); } });
+    function check() {
+      var v;
+      try { v = (0, eval)('typeof $_DATAOUT !== "undefined" ? $_DATAOUT : undefined'); } catch (e) { return; }
+      if (v !== undefined && !(has && last === v)) send(v);
+    }
+    window.addEventListener('load', function () { check(); setInterval(check, 300); });
+  }
+  var HEADER_SRC = IFRAME_HEADER.toString().replace(/\s*\n\s*/g, ' ');
+
+  // P5: canvas como bloco (sem a folga de linha que gera rolagem) e sem barras de rolagem; se o
+  // canvas foi criado do tamanho da janela, ele passa a acompanhar o redimensionamento sozinho
+  // (a menos que o seu código já defina windowResized)
+  var P5_FIT = '<style>html,body{overflow:hidden;height:100%}canvas{display:block}</style>' +
+    '<script>window.addEventListener("load",function(){setTimeout(function(){' +
+    'if(typeof windowResized!=="function"&&typeof width==="number"&&Math.abs(width-windowWidth)<3&&Math.abs(height-windowHeight)<3){' +
+    'window.windowResized=function(){resizeCanvas(windowWidth,windowHeight);};}},0);});<\/script>';
+
+  function buildDoc(lang, code, K) {
+    var hdr = '<style>html,body{margin:0;padding:0}</style><script>(' + HEADER_SRC + ')(' + K + ');<\/script>';
+    var safe = function (s) { return s.replace(/<\/script/gi, '<\\/script'); };
+    if (lang === 'html') {
+      var dt = /^\s*<!doctype[^>\n]*>/i.exec(code);
+      return dt ? dt[0] + hdr + code.slice(dt[0].length) : hdr + code;
+    }
+    if (lang === 'P5') {
+      return hdr + '<script src="' + window.CODE_LIBS.p5 + '"><\/script>' +
+        '<script>function resize(){ setup(); loop(); draw(); }<\/script>' +
+        '<script>' + safe(code) + '\n<\/script>' + P5_FIT;
+    }
+    return hdr + '<script>' + safe(code) + '\n<\/script>'; // javascript e typescript (já transpilado)
+  }
+
+  function loadFrame(r) {
+    var body = document.getElementById(r.bodyId);
+    if (!body) return false;
+    body.innerHTML = '';
+    var f = document.createElement('iframe');
+    f.setAttribute('allow', 'camera; microphone; fullscreen; autoplay; clipboard-read; clipboard-write; midi; geolocation');
+    f.srcdoc = r.doc; // iframe novo a cada execução: nada da execução anterior sobra (variáveis, timers, p5)
+    body.appendChild(f);
+    r.iframe = f;
+    return true;
+  }
+
+  function execute(st, same, fromLive) {
+    clearTimeout(st.timer);
+    st.liveBtn.classList.remove('pending');
+    var code = st.ta.value, lang = st.lang;
+    st.errLine = 0; renderGutter(st);
+    if (lang === 'canvas') { if (!fromLive) runCanvas(st, code); return; }
+    var go = function (err, js, diags) {
+      if (err) { status(st, '✗ ' + err.message, 'err'); return; }
+      var r = same ? aliveRun(st.lastRun) : null;
+      var reused = !!r;
+      if (!r) r = newRun(st);
+      if (!r) { status(st, '✗ não consegui abrir a janela de execução', 'err'); return; }
+      r.lang = lang;
+      r.doc = buildDoc(lang, js, r.key);
+      st.lastRun = r;
+      if (reused && r.consoleEl) r.consoleEl.innerHTML = '';
+      conLine(r, 'sys', '▶ ' + hhmmss() + (fromLive ? ' · live' : reused ? ' · mesma janela' : '') + ' · ' + lang);
+      (diags || []).forEach(function (d) { conLine(r, 'error', (d.line ? 'Linha ' + d.line + ': ' : '') + d.msg); });
+      if (diags && diags.length && diags[0].line) { st.errLine = diags[0].line; renderGutter(st); }
+      loadFrame(r);
+      if (!fromLive) status(st, (reused ? '▶ ' + r.title + ' atualizado' : '▶ ' + r.title), 'ok');
+    };
+    if (lang === 'typescript') transpile(st, code, go);
+    else go(null, code, []);
+  }
+
+  // "canvas": roda direto no ambiente do Canvas Infinito (funções e var declaradas viram globais)
+  function runCanvas(st, code) {
+    var d;
+    try { d = st.data === undefined ? undefined : structuredClone(st.data); } catch (e) { d = st.data; }
+    window.$_DATA = d;
+    window.$_SEND = function (v) { emitFrom(st, v); };
+    try { delete window.$_DATAOUT; } catch (e) {}
+    try {
+      var res = (0, eval)(code + '\n;(typeof $_DATAOUT !== "undefined") ? $_DATAOUT : undefined;');
+      if (res !== undefined) emitFrom(st, res);
+      status(st, '✓ executado no Canvas', 'ok');
+    } catch (e) {
+      var m = /<anonymous>:(\d+):\d+/.exec(e.stack || '');
+      if (m) { st.errLine = +m[1]; renderGutter(st); }
+      status(st, '✗ ' + e.name + ': ' + e.message + (m ? ' (linha ' + m[1] + ')' : ''), 'err');
+      console.error(e);
+    }
+  }
+
+  function emitFrom(st, v) {
+    if (!st || !st.outApi) return;
+    if (st.outApi.send(v)) status(st, '↗ $_DATAOUT enviado', 'ok');
+    else status(st, '✗ $_DATAOUT não pôde ser enviado (funções e elementos do DOM não passam)', 'err');
+  }
+
+  // novo dado na entrada: atualiza $_DATA nas execuções abertas deste editor
+  function pushData(st) {
+    var handled = false;
+    st.runs.forEach(function (r) {
+      if (!aliveRun(r) || !r.iframe) return;
+      var w = r.iframe.contentWindow;
+      if (!w) return;
+      try {
+        w.$_DATA = st.data === undefined ? undefined : w.structuredClone(st.data);
+        if (typeof w.$_ONDATA === 'function') { w.$_ONDATA(w.$_DATA); handled = true; }
+      } catch (e) { conLine(r, 'error', '$_ONDATA: ' + e.message); }
+    });
+    // sem $_ONDATA: no modo Live o código roda de novo para usar o dado novo
+    if (!handled && st.live && st.lang !== 'canvas') execute(st, true, true);
+  }
+
+  // ---- funções chamadas de dentro do iframe ----
+  CE.getData = function (K) { var r = CE.runs[K], st = r && CE.eds[r.ed]; return st ? st.data : undefined; };
+  CE.emit = function (K, v) { var r = CE.runs[K]; emitFrom(r && CE.eds[r.ed], v); };
+  CE.log = function (K, level, text) { conLine(CE.runs[K], level === 'debug' ? 'log' : level, text); };
+  CE.err = function (K, msg, src, line, col) {
+    var r = CE.runs[K];
+    if (!r) return;
+    var inline = !src || /^about:(srcdoc|blank)/.test(src);
+    var where = inline ? (line ? 'Linha ' + line + (col ? ':' + col : '') + (r.lang === 'typescript' ? ' (aprox., JS gerado)' : '') + ' — ' : '')
+      : String(src).split('/').pop() + (line ? ':' + line : '') + ' — ';
+    conLine(r, 'error', where + msg);
+    var st = CE.eds[r.ed];
+    if (st && inline && line && st.lastRun === r && r.lang !== 'typescript') {
+      st.errLine = line; renderGutter(st);
+      status(st, '✗ erro na linha ' + line, 'err');
+    }
+  };
+
+  function reload(K) {
+    var r = CE.runs[K];
+    if (!r || !r.doc) return;
+    if (loadFrame(r)) conLine(r, 'sys', '↻ ' + hhmmss() + ' · recarregado');
+  }
+
+  // ---------------------------------------------------------------- arquivos
+  function openFile(st) {
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.html,.htm,.js,.mjs,.ts,.txt,.css,.json';
+    inp.style.display = 'none';
+    inp.addEventListener('change', function () {
+      var f = inp.files && inp.files[0];
+      inp.remove();
+      if (!f) return;
+      f.text().then(function (txt) {
+        var lg = langFromFilename(f.name);
+        if (lg && lg !== st.lang && !(st.lang === 'P5' || st.lang === 'canvas')) setLang(st, lg, true);
+        setValue(st, txt);
+        status(st, '✓ ' + f.name, 'ok');
+      });
+    });
+    document.body.appendChild(inp);
+    inp.click();
+  }
+
+  function saveFile(st) {
+    var ext = LANGS.filter(function (L) { return L.k === st.lang; })[0].ext;
+    var nome = prompt('Nome do arquivo', 'meu arquivo');
+    if (nome === null) return;
+    nome = (nome.trim() || 'meu arquivo').replace(/\.(html?|js|ts)$/i, '') + '.' + ext;
+    var url = URL.createObjectURL(new Blob([st.ta.value], { type: 'text/plain;charset=utf-8' }));
+    var a = document.createElement('a');
+    a.href = url; a.download = nome; a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    status(st, '✓ salvo como ' + nome, 'ok');
+  }
+
+  // ---------------------------------------------------------------- abrir um editor
+  window.code = function (u, t, w, h, x, y) {
+    var n = CE.edSeq + 1;
+    while (window.exist && exist('Code ' + n)) n++;
+    CE.edSeq = n;
+    var title = 'Code ' + n;
+    var params = { titulo: title, lingua: t };
+    if (typeof u === 'string' && u !== '') {
+      if (/^\s*</.test(u) || u.indexOf('\n') !== -1) params.texto = u;
+      else params.loadcode = u;
+    }
+    window.run(title, 'codeeditor', params, w, h, x, y);
+    if (x === undefined && y === undefined && window.center) center(title);
+    return title;
+  };
+
+  // ---- nomes antigos, mantidos por compatibilidade ----
+  window.runcode = function (id, same) { var st = CE.eds[id]; if (st) execute(st, !!same); };
+  window.reloadcode = function (n) { reload(n); };
+  window.printconsole = function (n, msg) { conLine(CE.runs[n], 'log', String(msg)); };
+})();
