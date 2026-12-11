@@ -367,6 +367,19 @@ window.notedatat = function () {
   newidoc(`https://omnicode.vercel.app/notebook/?temptheme=${localStorage.getItem('infcanvas:theme')}&load=https://omnicode.vercel.app/canvas/sobredatat.html`, "Instruções DATAT"); */
 }
 
+window.exemploviz = function () {
+  code("https://omnidocs.vercel.app/livros/assets/codigosp5/processatabular.js", "P5", 787, 815, 335, -1080, "Visualização");
+  datatgsdata();
+
+  setTimeout(function () { 
+
+    linkdata("DataT 1", "Visualização");
+    setPosition("DataT 1", 398, 700, -193, -970);
+    coderun("Visualização");
+    
+  }, 2500);
+}
+
 
 let omnicocount = 0;
 
@@ -1686,6 +1699,9 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
 //       code("<h1>oi</h1>", "html") -> se o 1º argumento for código (começa com "<" ou
 //                                      tem quebra de linha), ele entra direto no editor
 //       code(u, t, w, h, x, y)      -> tamanho/posição como em run()
+//       code(u, t, w, h, x, y, titulo) -> título próprio para a janela (sem ele: Code 1, Code 2...)
+//       coderun(titulo)             -> executa o editor com esse título numa janela nova
+//       samewindowcoderun(titulo)   -> executa na última janela de execução desse editor
 //
 // Linguagens: "html", "javascript" (js), "typescript" (ts), "P5", "canvas".
 //
@@ -2512,11 +2528,21 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
   }
 
   // ---------------------------------------------------------------- abrir um editor
-  window.code = function (u, t, w, h, x, y) {
-    var n = CE.edSeq + 1;
-    while (window.exist && exist('Code ' + n)) n++;
-    CE.edSeq = n;
-    var title = 'Code ' + n;
+  window.code = function (u, t, w, h, x, y, titulo) {
+    var title;
+    if (typeof titulo === 'string' && titulo.trim() !== '') {
+      // título dado: usa como está; se já houver uma janela com esse nome, acrescenta " 2", " 3"...
+      // (dois títulos iguais confundiriam connect, center, coderun e o registro de posição)
+      var base = titulo.trim(), k = 1;
+      title = base;
+      while (window.exist && exist(title)) title = base + ' ' + (++k);
+      if (title !== base) console.warn('code: já existe uma janela "' + base + '"; o editor novo se chama "' + title + '".');
+    } else {
+      var n = CE.edSeq + 1;
+      while (window.exist && exist('Code ' + n)) n++;
+      CE.edSeq = n;
+      title = 'Code ' + n;
+    }
     var params = { titulo: title, lingua: t };
     if (typeof u === 'string' && u !== '') {
       if (/^\s*</.test(u) || u.indexOf('\n') !== -1) params.texto = u;
@@ -2525,6 +2551,31 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
     window.run(title, 'codeeditor', params, w, h, x, y);
     if (x === undefined && y === undefined && window.center) center(title);
     return title;
+  };
+
+  // ---- executar um editor pelo título da janela ----
+  function editorByTitle(nome, fname) {
+    var key = String(nome).trim().toLowerCase();
+    for (var id in CE.eds) {
+      var el = document.getElementById(id), win = el && el.closest('.win');
+      if (win && String(win.dataset.name).trim().toLowerCase() === key) return CE.eds[id];
+    }
+    console.warn(fname + ': não há editor de código aberto com o título "' + nome + '".');
+    return null;
+  }
+  // coderun("Code 1")          -> executa numa janela nova (como o botão Run)
+  window.coderun = function (nome) {
+    var st = editorByTitle(nome, 'coderun');
+    if (!st) return false;
+    execute(st, false);
+    return true;
+  };
+  // samewindowcoderun("Code 1") -> executa na última janela de execução desse editor (como Same Window)
+  window.samewindowcoderun = function (nome) {
+    var st = editorByTitle(nome, 'samewindowcoderun');
+    if (!st) return false;
+    execute(st, true);
+    return true;
   };
 
   // ---- nomes antigos, mantidos por compatibilidade ----
