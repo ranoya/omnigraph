@@ -1721,6 +1721,8 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
 //       code(u, t, w, h, x, y, titulo) -> título próprio para a janela (sem ele: Code 1, Code 2...)
 //       coderun(titulo)             -> executa o editor com esse título numa janela nova
 //       samewindowcoderun(titulo)   -> executa na última janela de execução desse editor
+//       recovercode("Run 3")         -> abre um editor com o código original dessa execução
+//                                      (o mesmo que o ícone </> na aba da janela de execução)
 //
 // Linguagens: "html", "javascript" (js), "typescript" (ts), "P5", "canvas".
 //
@@ -1826,7 +1828,8 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
       '.ce-con-clear{position:absolute;top:4px;right:12px;z-index:1;font:11px system-ui,sans-serif;color:var(--muted);background:var(--win-header);border:1px solid var(--win-border);border-radius:4px;padding:2px 7px;cursor:pointer;opacity:.75;}',
       '.ce-con-clear:hover{opacity:1;color:var(--text);}',
       '.ce-run-body iframe{display:block;border:0;padding:0;margin:0;width:100%;height:100%;background:#fff;}',
-      '.doc-tab .ce-reload{font-size:14px;line-height:1;}'
+      '.doc-tab .ce-reload{font-size:14px;line-height:1;}',
+      '.doc-tab .ce-recover{display:flex;align-items:center;justify-content:center;}'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -2269,6 +2272,12 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
       b.textContent = '↻';
       b.addEventListener('click', function (e) { e.stopPropagation(); reload(r.key); });
       tab.appendChild(b);
+      var c = document.createElement('button');
+      c.className = 'win-max ce-recover';
+      c.title = 'Recuperar o código: abre um editor novo com o código original desta execução';
+      c.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4"/></svg>';
+      c.addEventListener('click', function (e) { e.stopPropagation(); recover(r.key); });
+      tab.appendChild(c);
     }
   };
 
@@ -2394,19 +2403,75 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
     'if(typeof windowResized!=="function"&&typeof width==="number"&&Math.abs(width-windowWidth)<3&&Math.abs(height-windowHeight)<3){' +
     'window.windowResized=function(){resizeCanvas(windowWidth,windowHeight);};}},0);});<\/script>';
 
-  function buildDoc(lang, code, K) {
+  // ---- marcadores: separam, no documento executado, o que veio do editor do que foi acrescentado ----
+  // /*CE:INICIO lang=P5*/ ... /*CE:FIM*/  (ou <!--CE:INICIO lang=html--> ... <!--CE:FIM--> no HTML)
+  // Além disso, o texto original exato do editor vai codificado (UTF-8 em base64) num bloco inerte no fim
+  // do documento: <script type="text/plain" id="ce-source" data-lang="...">. É desse bloco que o código é
+  // recuperado, porque nele nada foi alterado (o TypeScript, por exemplo, só roda depois de virar JS).
+  var MK = { ini: 'CE:INICIO', fim: 'CE:FIM' };
+  function b64enc(s) { var u = new TextEncoder().encode(s), b = ''; for (var i = 0; i < u.length; i += 0x8000) b += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(b); }
+  function b64dec(b) { var bin = atob(b), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new TextDecoder().decode(u); }
+
+  function buildDoc(lang, code, K, original) {
     var hdr = '<style>html,body{margin:0;padding:0}</style><script>(' + HEADER_SRC + ')(' + K + ');<\/script>';
     var safe = function (s) { return s.replace(/<\/script/gi, '<\\/script'); };
+    var src = original === undefined ? code : original;
+    var tail = '<script type="text/plain" id="ce-source" data-lang="' + lang + '">' + b64enc(src) + '<\/script>';
     if (lang === 'html') {
       var dt = /^\s*<!doctype[^>\n]*>/i.exec(code);
-      return dt ? dt[0] + hdr + code.slice(dt[0].length) : hdr + code;
+      var a = dt ? dt[0] : '', rest = dt ? code.slice(dt[0].length) : code;
+      return a + hdr + '<!--' + MK.ini + ' lang=html-->' + rest + '<!--' + MK.fim + '-->' + tail;
     }
+    var userScript = '<script>/*' + MK.ini + ' lang=' + lang + '*/' + safe(code) + '\n/*' + MK.fim + '*/<\/script>';
     if (lang === 'P5') {
       return hdr + '<script src="' + window.CODE_LIBS.p5 + '"><\/script>' +
-        '<script>function resize(){ setup(); loop(); draw(); }<\/script>' +
-        '<script>' + safe(code) + '\n<\/script>' + P5_FIT;
+        '<script>function resize(){ setup(); loop(); draw(); }<\/script>' + userScript + P5_FIT + tail;
     }
-    return hdr + '<script>' + safe(code) + '\n<\/script>'; // javascript e typescript (já transpilado)
+    return hdr + userScript + tail; // javascript e typescript (já transpilado)
+  }
+
+  // devolve {code, lang} a partir de um documento de execução (null se não reconhecer)
+  function extractSource(doc) {
+    if (!doc) return null;
+    var m = /<script type="text\/plain" id="ce-source" data-lang="([^"]*)">([A-Za-z0-9+\/=]*)<\/script>/.exec(doc);
+    if (m) { try { return { lang: m[1], code: b64dec(m[2]) }; } catch (e) {} }
+    // sem o bloco codificado: usa os marcadores (no JS desfaz o escape de <\/script)
+    var h = /<!--CE:INICIO lang=(\w+)-->([\s\S]*)<!--CE:FIM-->/.exec(doc);
+    if (h) return { lang: h[1], code: (/^\s*<!doctype[^>\n]*>/i.exec(doc) || [''])[0] + h[2] };
+    var j = /\/\*CE:INICIO lang=(\w+)\*\/([\s\S]*)\n\/\*CE:FIM\*\//.exec(doc);
+    if (j) return { lang: j[1], code: j[2].replace(/<\\\/script/gi, '<' + '/script') };
+    return null;
+  }
+
+  // abre um editor novo com o código original de uma janela de execução
+  function recover(K) {
+    var r = CE.runs[K];
+    var body = r && document.getElementById(r.bodyId);
+    var doc = r && (r.doc || (r.iframe && r.iframe.getAttribute('srcdoc')));
+    var s = extractSource(doc);
+    if (!s) { console.warn('recovercode: não encontrei o código original nessa janela.'); return null; }
+    var win = body && body.closest('.win'), g = null;
+    if (win) {
+      var src = win.classList.contains('maximized') && win._restore ? win._restore : win.style;
+      g = { x: parseFloat(src.left) || 0, y: parseFloat(src.top) || 0, w: parseFloat(src.width) || 600, h: parseFloat(src.height) || 400 };
+    }
+    var title = g ? window.code({ texto: s.code }, s.lang, g.w, g.h + 40, g.x - g.w - 56, g.y) : window.code({ texto: s.code }, s.lang);
+    // se o editor que gerou essa execução já foi fechado, o novo editor "adota" a janela:
+    // fica ligado a ela e o Same Window passa a rodar ali
+    var old = CE.eds[r.ed];
+    var oldAlive = old && document.getElementById(old.id);
+    var nst = null;
+    for (var id in CE.eds) if (CE.eds[id].title === title) nst = CE.eds[id];
+    if (nst && !oldAlive) {
+      r.ed = nst.id;
+      nst.runs.push(r);
+      nst.lastRun = r;
+      if (window.connect) connect(title, r.title);
+    } else if (nst && window.connect) {
+      connect(r.title, title); // só para mostrar de onde o código veio
+    }
+    if (window.center) center(title);
+    return title;
   }
 
   function loadFrame(r) {
@@ -2434,7 +2499,7 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
       if (!r) r = newRun(st);
       if (!r) { status(st, '✗ não consegui abrir a janela de execução', 'err'); return; }
       r.lang = lang;
-      r.doc = buildDoc(lang, js, r.key);
+      r.doc = buildDoc(lang, js, r.key, code);
       st.lastRun = r;
       if (reused && r.consoleEl) r.consoleEl.innerHTML = '';
       conLine(r, 'sys', '▶ ' + hhmmss() + (fromLive ? ' · live' : reused ? ' · mesma janela' : '') + ' · ' + lang);
@@ -2563,7 +2628,8 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
       title = 'Code ' + n;
     }
     var params = { titulo: title, lingua: t };
-    if (typeof u === 'string' && u !== '') {
+    if (u && typeof u === 'object' && typeof u.texto === 'string') params.texto = u.texto; // uso interno: texto literal
+    else if (typeof u === 'string' && u !== '') {
       if (/^\s*</.test(u) || u.indexOf('\n') !== -1) params.texto = u;
       else params.loadcode = u;
     }
@@ -2600,5 +2666,12 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
   // ---- nomes antigos, mantidos por compatibilidade ----
   window.runcode = function (id, same) { var st = CE.eds[id]; if (st) execute(st, !!same); };
   window.reloadcode = function (n) { reload(n); };
+  // recovercode("Run 3") -> abre um editor com o código original dessa janela de execução
+  window.recovercode = function (titulo) {
+    var key = String(titulo).trim().toLowerCase();
+    for (var k in CE.runs) if (CE.runs[k].title.toLowerCase() === key) return recover(k);
+    console.warn('recovercode: não há janela de execução "' + titulo + '".');
+    return null;
+  };
   window.printconsole = function (n, msg) { conLine(CE.runs[n], 'log', String(msg)); };
 })();
