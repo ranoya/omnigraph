@@ -382,6 +382,17 @@ window.exemploviz = function () {
   }, 2500);
 }
 
+window.exemplodatainout = function () {
+  code("https://omnidocs.vercel.app/livros/assets/codigojs/canvasdadosenvia.js", "Javascript", 604, 237, 335, -1500, "Saída de Dados");
+  runcode("Saída de Dados");
+  samewindowcoderun("Saída de Dados");
+  code("https://omnidocs.vercel.app/livros/assets/codigojs/canvasdadosrecebidos.js", "Javascript", 423, 200, 1112, -1850, "Entrada de Dados");
+  linkdata("Saída de Dados", "Entrada de Dados");
+  samewindowcoderun("Entrada de Dados");
+
+  center("Entrada de Dados");
+}
+
 
 let omnicocount = 0;
 
