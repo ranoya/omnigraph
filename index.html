@@ -3839,7 +3839,7 @@ if (
       })(window.devmode);
 
  nodev();
- 
+
  if (
         typeof $_GET["plugin"] != "undefined" &&
         $_GET["plugin"] != null &&
@@ -3869,7 +3869,434 @@ Incluir no início:
       }
       
 
-      // =====================================================================================
+
+
+      if (
+            typeof $_GET["devmode"] != "undefined" &&
+            $_GET["devmode"] != null &&
+            $_GET["devmode"] != ""
+          ) {
+            devmode();
+          }
+      
+
+
+      window.onmessage = function(e) {
+
+          eval(e.data);
+      };
+      
+
+      window.openimage = function (id, data) {
+    
+          let code = `<div style="width: 100%; height: 100%; border: 0; margin: 0; padding: 0; background-repeat: no-repeat; background-size: cover; background-position: center center; background-image: url(${data.src});"></div>`;
+
+          if (typeof data.color != 'undefined' && data.color != null && data.color != '') {
+              document.getElementById(id).style.backgroundColor = data.color;
+          }
+
+          document.getElementById(id).innerHTML = code;
+      
+      }
+
+      window.image = function (titulo, url, cor, w, h, x, y) {
+
+          if (typeof w != 'undefined' && w != null && w != '' && typeof h != 'undefined' && h != null && h != '' && typeof x != 'undefined' && x != null && x != '' && typeof y != 'undefined' && y != null && y != '') {
+              rundoc(titulo, "openimage", { src: url, color: cor} , w, h, x, y);
+          } else if (typeof w != 'undefined' && w != null && w != '' && typeof h != 'undefined' && h != null && h != '') {
+              rundoc(titulo, "openimage", { src: url, color: cor} , w, h);
+          } else {
+              rundoc(titulo, "openimage", { src: url, color: cor} );
+          }
+          
+      }
+
+      window.openut = function (id, dados) {
+        document.getElementById(id).innerHTML =
+          `<iframe src="https://emupedia.net/emupedia-game-unreal-tournament/" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" style="width:100%;height:100%;border:none;display:block;"></iframe>`;
+      };
+
+      window.ultrakill = function () {
+        run("Unreal", "openut", {});
+      };
+
+      window.monsterkill = function () {
+        run("Unreal", "openut", {});
+      };
+
+      window.rampage = function () {
+        run("Unreal", "openut", {});
+      };
+
+      window.tortuga = function () {
+        run("Yeah!", "openwarphoto", {});
+      };
+
+      window.openretro = function (id, dados) {
+        document.getElementById(id).innerHTML =
+          `<iframe src="https://namco.vercel.app/?core=${dados.core}&rom=${dados.rom}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreeen style="width:100%;height:100%;border:none;display:block;"></iframe>`;
+      }
+
+      window.openmsx = function (id, dados) {
+        document.getElementById(id).innerHTML =
+          `<iframe src="https://namco.vercel.app/sx/?ROM=${dados.rom}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreeen style="width:100%;height:100%;border:none;display:block;"></iframe>`;
+      }
+
+      window.kingsvalley = function() {
+        rundoc("King's Valley", "openmsx", {rom: "kv.rom"});
+      }
+
+      window.mopiranger = function() {
+        rundoc("Mopiranger", "openmsx", {rom: "mpr.rom"});
+      }
+
+      window.goonies = function() {
+        rundoc("Goonies", "openmsx", {rom: "goo.rom"});
+      }
+
+      window.skooter = function() {
+        rundoc("Skooter", "openmsx", {rom: "skt.rom"});
+      }
+
+       window.theseus = function() {
+        rundoc("Theseus", "openmsx", {rom: "thseus.rom"});
+      }
+
+       window.pingpong = function() {
+        rundoc("Ping Pong", "openmsx", {rom: "kpp.rom"});
+      }
+
+      window.karateka = function() {
+        newidoc("https://apple2ts.com/?appmode=embed&crtdistort=off&color=green&scanlines=on&ghosting=off&#https://namco.vercel.app/a2/disk/Karateka.do", "Karateka");
+      }
+
+      window.loderunner = function() {
+        newidoc("https://apple2ts.com/?appmode=embed&crtdistort=off&color=green&scanlines=off&ghosting=off&#https://namco.vercel.app/a2/disk/Loderunner.dsk", "Lode Runner");
+      }
+
+      window.wingcommander = function() {
+        newidoc("https://namco.vercel.app/interfaces/?rom=wc1", "Wing Commander");
+      }
+
+      window.prince = function() {
+        newidoc("https://namco.vercel.app/interfaces/?rom=bbpop", "Prince of Persia");
+      }
+
+      window.a10 = function() {
+        newidoc("https://namco.vercel.app/interfaces/?rom=a10tk", "A-10 Tank Killer");
+      }
+    
+
+      window.pitfall = function() {
+        rundoc("Pitfall", "openretro", {core: "atari2600", rom: "files/pf.b"});
+      }
+
+      window.riverraid = function() {
+        rundoc("River Raid", "openretro", {core: "atari2600", rom: "files/rr.b"});
+      }
+
+      window.adventure = function() {
+        rundoc("Adventure", "openretro", {core: "atari2600", rom: "files/adv.b"});
+      }
+
+      window.shaolin = function() {
+        rundoc("Shao-lin's Road", "openretro", {core: "fbneo", rom: "files/kicker.zip"});
+      }
+
+      window.kong = function() {
+        rundoc("Donkey Kong", "openretro", {core: "fbneo", rom: "files/dkong.zip"});
+      }
+
+      window.tmnt = function() {
+        rundoc("TMNT", "openretro", {core: "fbneo", rom: "files/tmnt.zip"});
+      }
+
+      window.asteroids = function() {
+        rundoc("Asteroids", "openretro", {core: "fbneo", rom: "files/astdelux.zip"});
+      }
+
+      window.xevious = function() {
+        rundoc("Xevious", "openretro", {core: "fbneo", rom: "files/xevious.zip"});
+      }
+
+      window.afterburner = function() {
+        rundoc("After Bruner 2", "openretro", {core: "fbneo", rom: "files/aburner2.zip"});
+      }
+
+      window.baddudes = function() {
+        rundoc("Bad Dudes", "openretro", {core: "fbneo", rom: "files/baddudes.zip"});
+      }
+
+      window.doubledragon = function() {
+        rundoc("Double Dragon 2", "openretro", {core: "fbneo", rom: "files/ddragon2.zip"});
+      }
+
+      window.elevatoraction = function() {
+        rundoc("Elevator Action", "openretro", {core: "fbneo", rom: "files/elevator.zip"});
+      }
+
+      window.goldenaxe = function() {
+        rundoc("Golden Axe", "openretro", {core: "fbneo", rom: "files/goldnaxe.zip"});
+      }
+
+      window.galaxian = function() {
+        rundoc("Galaxian", "openretro", {core: "fbneo", rom: "files/galaxian.zip"});
+      }
+
+      window.galaga = function() {
+        rundoc("Galaga", "openretro", {core: "fbneo", rom: "files/galaga.zip"});
+      }
+
+      window.pacman = function() {
+        rundoc("Pac-Man", "openretro", {core: "fbneo", rom: "files/pacman.zip"});
+      }
+
+      window.outrun = function() {
+        rundoc("Out run", "openretro", {core: "fbneo", rom: "files/outrun.zip"});
+      }
+
+      let mylove = 0;
+      window.love = function() {
+        groovy();
+        if (mylove == 0) {
+          if (!exist("Love 1")) {
+            polaroid("https://omnicode.vercel.app/canvas/fotoamores.jpeg", "Minhas paixões", "Love 1", 216, 252, "80%", "3%");
+          }
+          widget("Love 1");
+        }
+
+        if (mylove == 1) {
+          if (!exist("Love 2")) {
+            polaroid("https://omnicode.vercel.app/canvas/fotoHelena.jpeg", "Minhas paixões", "Love 2", 216, 288, "80%", "25%");
+          }
+          widget("Love 2");
+        }
+
+        if (mylove == 2) {
+          if (!exist("Love 3")) {
+            polaroid("https://omnicode.vercel.app/canvas/fotoGael.jpeg", "Minhas paixões", "Love 3", 216, 347, "80%", "60%");
+          }
+          widget("Love 3");
+        }
+
+        if (mylove == 3) {
+          if (!exist("Love 4")) {
+            polaroid("https://omnicode.vercel.app/canvas/GaelBebe.jpeg", "Minhas paixões", "Love 4", 216, 347, "80%", "60%");
+          }
+          widget("Love 4");
+        }
+
+        mylove++;
+        if (mylove > 3) {
+          mylove = 0;
+        }
+
+        ungroovy();
+        
+      }
+
+
+      //SUPER MENU
+
+      let supermenubar = function (t) {
+          
+
+      let menudiv = document.createElement("div");
+      menudiv.id = "supermenu";
+      menudiv.style = "position: fixed; z-index: 1000; top: 0px; left: 0px; width: 100%; height: 36px; background-color: var(--panel); color: var(--text); text-align: right; padding-right: 20px; padding-left: 20px; box-shadow: 2px -2px 7px var(--shadow);font-size: 10px; line-height: 36px;";
+      document.body.append(menudiv);
+
+      let smn = document.getElementById("supermenu");
+      smn.innerHTML = t;  
+
+      }
+
+      spm_canvas_max = function() {
+        for (let i=0; i<spm_c; i++) {
+          if ( document.getElementById("spm_titulo_" + i) != null && document.getElementById("spm_conteudo_" + i) != null) {
+            document.getElementById("spm_titulo_" + i).style.display = "none";
+            document.getElementById("spm_conteudo_" + i).style.display = "none";
+          }
+        }
+        if (document.getElementById("supermenu") != null) {
+          document.getElementById("supermenu").style.display = "none";
+        }
+      }
+
+      spm_canvas_res = function() {
+        for (let i=0; i<spm_c; i++) {
+          if ( document.getElementById("spm_titulo_" + i) != null && document.getElementById("spm_conteudo_" + i) != null) {
+            document.getElementById("spm_titulo_" + i).style.display = "block";
+            document.getElementById("spm_conteudo_" + i).style.display = "block";
+          }
+        }
+        if (document.getElementById("supermenu") != null) {
+          document.getElementById("supermenu").style.display = "block";
+        }
+      }
+
+      let spm_fechamenus = function () {
+
+          for (let i = 0; i < spm_c; i++) {
+            if ( document.getElementById("spm_titulograf_" + i) != null && document.getElementById("spm_conteudograf_" + i) != null) {
+              document.getElementById("spm_titulograf_" + i).classList.remove("titulofixa");
+              document.getElementById("spm_conteudograf_" + i).style.display = "none";
+            }
+          }
+          
+      }
+
+      let spm_abreefecha = function (n) {
+
+          for (let i = 0; i < spm_c; i++) {
+            if ( document.getElementById("spm_titulograf_" + i) != null && document.getElementById("spm_conteudograf_" + i) != null) {
+              document.getElementById("spm_titulograf_" + i).classList.remove("titulofixa");
+              document.getElementById("spm_conteudograf_" + i).style.display = "none";
+            }
+          }
+          if ( document.getElementById("spm_titulograf_" + n) != null && document.getElementById("spm_conteudograf_" + n) != null) {
+              document.getElementById("spm_titulograf_" + n).classList.add("titulofixa");
+              document.getElementById("spm_conteudograf_" + n).style.display = "block";
+          }
+        
+      }
+
+      let smp_exec = function (cmd) {
+          eval(cmd);
+      }
+
+      let spm_c = 0;
+      let registermenu = function (posit, titulo, dados) {
+          
+          let spmsubtitulo = document.createElement("div");
+          spmsubtitulo.id = "spm_titulo_" + spm_c;
+          document.body.append(spmsubtitulo);
+
+          let smnt = document.getElementById("spm_titulo_" + spm_c);
+          smnt.innerHTML = `
+          
+          <style>
+              #spm_titulograf_${spm_c} {
+              position: fixed;
+              z-index: 1001;
+              top: 0px;
+              left: ${(posit)}px;
+              width: auto;
+              height: 35px;
+              background-color: var(--panel);
+              color: var(--text);
+              text-align: left;
+              padding-right: 10px;
+              padding-left: 10px;
+              line-height: 35px;
+              font-size: 11px;
+              font-weight: bold;
+              cursor: pointer;
+              text-transform: uppercase;
+              }
+
+              #spm_titulograf_${spm_c}:hover {
+              background-color: var(--accent) !important;
+              color: var(--panel) !important;
+              }
+
+              .titulofixa {
+              background-color: var(--accent) !important;
+              color: var(--panel) !important;
+              }
+          </style>
+
+          <div id="spm_titulograf_${spm_c}" onmouseover="spm_fechamenus()" onclick="spm_abreefecha(${spm_c})">${titulo}</div>
+          `;
+
+
+          let spmconteudo = document.createElement("div");
+          spmconteudo.id = "spm_conteudo_" + spm_c;
+          document.body.append(spmconteudo);
+
+          let smntc = document.getElementById("spm_conteudo_" + spm_c);
+          let code = `
+          <style>
+
+              #spm_conteudo {
+              
+              }
+              
+              #spm_conteudograf_${spm_c} {
+              display: none;
+              width: auto;
+              position: fixed;
+              top: 37px;
+              left: ${posit - 4}px;
+              z-index: 999;
+              background-color: var(--panel);
+              color: var(--text);
+              box-shadow: 5px 4px 11px 0px var(--shadow);
+              padding: 2px;
+              height: auto;
+              border: 2px solid var(--panel);
+              min-width: 150px;
+              }
+
+              #spm_conteudograf_${spm_c} .item {
+              padding-right: 10px;
+              padding-left: 10px;
+              line-height: 40px;
+              font-size: 11px;
+              font-weight: bold;
+              cursor: pointer;
+              text-transform: uppercase;
+              background-color: var(--panel);
+              color: var(--text);
+              width: 100%;
+              height: 40px;
+              }
+
+              #spm_conteudograf_${spm_c} .item:hover {
+              background-color: var(--accent) !important;
+              color: var(--panel) !important;
+              }
+
+              #spm_conteudograf_${spm_c} hr {
+              padding-right: 10px;
+              padding-left: 10px;
+              line-height: 40px;
+              font-size: 11px;
+              background-color: var(--panel);
+              color: var(--text);
+              width: 100%;
+              border: none;
+              border-top: 1px solid var(--muted);
+              opacity: .5;
+              cursor: default !important;
+              }
+          </style>
+          
+          <div id="spm_conteudograf_${spm_c}">
+          
+          `;
+
+          for (let i = 0; i < dados.length; i++) {
+
+              if (dados[i].label == "-" || dados[i].label == "--" || dados[i].label == "---") {
+                code += `<hr></hr>`
+              } else {
+                code += `<div class="item" onclick="smp_exec('${dados[i].run}'); spm_fechamenus();">${dados[i].label}</div>`;
+              }
+
+          }
+
+          code += `</div>`;
+
+          smntc.innerHTML = code;
+          spm_c++;
+
+      }
+
+
+
+
+// =====================================================================================
 // CLAUDE NO CANVAS INFINITO
 // Chat ligado à API da Anthropic que cria recursos (aplicações) para rodar no ambiente.
 //
@@ -4431,427 +4858,8 @@ Incluir no início:
 // claude();
 
 
-      if (
-            typeof $_GET["devmode"] != "undefined" &&
-            $_GET["devmode"] != null &&
-            $_GET["devmode"] != ""
-          ) {
-            devmode();
-          }
-      
 
 
-      window.onmessage = function(e) {
-
-          eval(e.data);
-      };
-      
-
-      window.openimage = function (id, data) {
-    
-          let code = `<div style="width: 100%; height: 100%; border: 0; margin: 0; padding: 0; background-repeat: no-repeat; background-size: cover; background-position: center center; background-image: url(${data.src});"></div>`;
-
-          if (typeof data.color != 'undefined' && data.color != null && data.color != '') {
-              document.getElementById(id).style.backgroundColor = data.color;
-          }
-
-          document.getElementById(id).innerHTML = code;
-      
-      }
-
-      window.image = function (titulo, url, cor, w, h, x, y) {
-
-          if (typeof w != 'undefined' && w != null && w != '' && typeof h != 'undefined' && h != null && h != '' && typeof x != 'undefined' && x != null && x != '' && typeof y != 'undefined' && y != null && y != '') {
-              rundoc(titulo, "openimage", { src: url, color: cor} , w, h, x, y);
-          } else if (typeof w != 'undefined' && w != null && w != '' && typeof h != 'undefined' && h != null && h != '') {
-              rundoc(titulo, "openimage", { src: url, color: cor} , w, h);
-          } else {
-              rundoc(titulo, "openimage", { src: url, color: cor} );
-          }
-          
-      }
-
-      window.openut = function (id, dados) {
-        document.getElementById(id).innerHTML =
-          `<iframe src="https://emupedia.net/emupedia-game-unreal-tournament/" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" style="width:100%;height:100%;border:none;display:block;"></iframe>`;
-      };
-
-      window.ultrakill = function () {
-        run("Unreal", "openut", {});
-      };
-
-      window.monsterkill = function () {
-        run("Unreal", "openut", {});
-      };
-
-      window.rampage = function () {
-        run("Unreal", "openut", {});
-      };
-
-      window.tortuga = function () {
-        run("Yeah!", "openwarphoto", {});
-      };
-
-      window.openretro = function (id, dados) {
-        document.getElementById(id).innerHTML =
-          `<iframe src="https://namco.vercel.app/?core=${dados.core}&rom=${dados.rom}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreeen style="width:100%;height:100%;border:none;display:block;"></iframe>`;
-      }
-
-      window.openmsx = function (id, dados) {
-        document.getElementById(id).innerHTML =
-          `<iframe src="https://namco.vercel.app/sx/?ROM=${dados.rom}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreeen style="width:100%;height:100%;border:none;display:block;"></iframe>`;
-      }
-
-      window.kingsvalley = function() {
-        rundoc("King's Valley", "openmsx", {rom: "kv.rom"});
-      }
-
-      window.mopiranger = function() {
-        rundoc("Mopiranger", "openmsx", {rom: "mpr.rom"});
-      }
-
-      window.goonies = function() {
-        rundoc("Goonies", "openmsx", {rom: "goo.rom"});
-      }
-
-      window.skooter = function() {
-        rundoc("Skooter", "openmsx", {rom: "skt.rom"});
-      }
-
-       window.theseus = function() {
-        rundoc("Theseus", "openmsx", {rom: "thseus.rom"});
-      }
-
-       window.pingpong = function() {
-        rundoc("Ping Pong", "openmsx", {rom: "kpp.rom"});
-      }
-
-      window.karateka = function() {
-        newidoc("https://apple2ts.com/?appmode=embed&crtdistort=off&color=green&scanlines=on&ghosting=off&#https://namco.vercel.app/a2/disk/Karateka.do", "Karateka");
-      }
-
-      window.loderunner = function() {
-        newidoc("https://apple2ts.com/?appmode=embed&crtdistort=off&color=green&scanlines=off&ghosting=off&#https://namco.vercel.app/a2/disk/Loderunner.dsk", "Lode Runner");
-      }
-
-      window.wingcommander = function() {
-        newidoc("https://namco.vercel.app/interfaces/?rom=wc1", "Wing Commander");
-      }
-
-      window.prince = function() {
-        newidoc("https://namco.vercel.app/interfaces/?rom=bbpop", "Prince of Persia");
-      }
-
-      window.a10 = function() {
-        newidoc("https://namco.vercel.app/interfaces/?rom=a10tk", "A-10 Tank Killer");
-      }
-    
-
-      window.pitfall = function() {
-        rundoc("Pitfall", "openretro", {core: "atari2600", rom: "files/pf.b"});
-      }
-
-      window.riverraid = function() {
-        rundoc("River Raid", "openretro", {core: "atari2600", rom: "files/rr.b"});
-      }
-
-      window.adventure = function() {
-        rundoc("Adventure", "openretro", {core: "atari2600", rom: "files/adv.b"});
-      }
-
-      window.shaolin = function() {
-        rundoc("Shao-lin's Road", "openretro", {core: "fbneo", rom: "files/kicker.zip"});
-      }
-
-      window.kong = function() {
-        rundoc("Donkey Kong", "openretro", {core: "fbneo", rom: "files/dkong.zip"});
-      }
-
-      window.tmnt = function() {
-        rundoc("TMNT", "openretro", {core: "fbneo", rom: "files/tmnt.zip"});
-      }
-
-      window.asteroids = function() {
-        rundoc("Asteroids", "openretro", {core: "fbneo", rom: "files/astdelux.zip"});
-      }
-
-      window.xevious = function() {
-        rundoc("Xevious", "openretro", {core: "fbneo", rom: "files/xevious.zip"});
-      }
-
-      window.afterburner = function() {
-        rundoc("After Bruner 2", "openretro", {core: "fbneo", rom: "files/aburner2.zip"});
-      }
-
-      window.baddudes = function() {
-        rundoc("Bad Dudes", "openretro", {core: "fbneo", rom: "files/baddudes.zip"});
-      }
-
-      window.doubledragon = function() {
-        rundoc("Double Dragon 2", "openretro", {core: "fbneo", rom: "files/ddragon2.zip"});
-      }
-
-      window.elevatoraction = function() {
-        rundoc("Elevator Action", "openretro", {core: "fbneo", rom: "files/elevator.zip"});
-      }
-
-      window.goldenaxe = function() {
-        rundoc("Golden Axe", "openretro", {core: "fbneo", rom: "files/goldnaxe.zip"});
-      }
-
-      window.galaxian = function() {
-        rundoc("Galaxian", "openretro", {core: "fbneo", rom: "files/galaxian.zip"});
-      }
-
-      window.galaga = function() {
-        rundoc("Galaga", "openretro", {core: "fbneo", rom: "files/galaga.zip"});
-      }
-
-      window.pacman = function() {
-        rundoc("Pac-Man", "openretro", {core: "fbneo", rom: "files/pacman.zip"});
-      }
-
-      window.outrun = function() {
-        rundoc("Out run", "openretro", {core: "fbneo", rom: "files/outrun.zip"});
-      }
-
-      let mylove = 0;
-      window.love = function() {
-        groovy();
-        if (mylove == 0) {
-          if (!exist("Love 1")) {
-            polaroid("https://omnicode.vercel.app/canvas/fotoamores.jpeg", "Minhas paixões", "Love 1", 216, 252, "80%", "3%");
-          }
-          widget("Love 1");
-        }
-
-        if (mylove == 1) {
-          if (!exist("Love 2")) {
-            polaroid("https://omnicode.vercel.app/canvas/fotoHelena.jpeg", "Minhas paixões", "Love 2", 216, 288, "80%", "25%");
-          }
-          widget("Love 2");
-        }
-
-        if (mylove == 2) {
-          if (!exist("Love 3")) {
-            polaroid("https://omnicode.vercel.app/canvas/fotoGael.jpeg", "Minhas paixões", "Love 3", 216, 347, "80%", "60%");
-          }
-          widget("Love 3");
-        }
-
-        if (mylove == 3) {
-          if (!exist("Love 4")) {
-            polaroid("https://omnicode.vercel.app/canvas/GaelBebe.jpeg", "Minhas paixões", "Love 4", 216, 347, "80%", "60%");
-          }
-          widget("Love 4");
-        }
-
-        mylove++;
-        if (mylove > 3) {
-          mylove = 0;
-        }
-
-        ungroovy();
-        
-      }
-
-
-      //SUPER MENU
-
-      let supermenubar = function (t) {
-          
-
-      let menudiv = document.createElement("div");
-      menudiv.id = "supermenu";
-      menudiv.style = "position: fixed; z-index: 1000; top: 0px; left: 0px; width: 100%; height: 36px; background-color: var(--panel); color: var(--text); text-align: right; padding-right: 20px; padding-left: 20px; box-shadow: 2px -2px 7px var(--shadow);font-size: 10px; line-height: 36px;";
-      document.body.append(menudiv);
-
-      let smn = document.getElementById("supermenu");
-      smn.innerHTML = t;  
-
-      }
-
-      spm_canvas_max = function() {
-        for (let i=0; i<spm_c; i++) {
-          if ( document.getElementById("spm_titulo_" + i) != null && document.getElementById("spm_conteudo_" + i) != null) {
-            document.getElementById("spm_titulo_" + i).style.display = "none";
-            document.getElementById("spm_conteudo_" + i).style.display = "none";
-          }
-        }
-        if (document.getElementById("supermenu") != null) {
-          document.getElementById("supermenu").style.display = "none";
-        }
-      }
-
-      spm_canvas_res = function() {
-        for (let i=0; i<spm_c; i++) {
-          if ( document.getElementById("spm_titulo_" + i) != null && document.getElementById("spm_conteudo_" + i) != null) {
-            document.getElementById("spm_titulo_" + i).style.display = "block";
-            document.getElementById("spm_conteudo_" + i).style.display = "block";
-          }
-        }
-        if (document.getElementById("supermenu") != null) {
-          document.getElementById("supermenu").style.display = "block";
-        }
-      }
-
-      let spm_fechamenus = function () {
-
-          for (let i = 0; i < spm_c; i++) {
-            if ( document.getElementById("spm_titulograf_" + i) != null && document.getElementById("spm_conteudograf_" + i) != null) {
-              document.getElementById("spm_titulograf_" + i).classList.remove("titulofixa");
-              document.getElementById("spm_conteudograf_" + i).style.display = "none";
-            }
-          }
-          
-      }
-
-      let spm_abreefecha = function (n) {
-
-          for (let i = 0; i < spm_c; i++) {
-            if ( document.getElementById("spm_titulograf_" + i) != null && document.getElementById("spm_conteudograf_" + i) != null) {
-              document.getElementById("spm_titulograf_" + i).classList.remove("titulofixa");
-              document.getElementById("spm_conteudograf_" + i).style.display = "none";
-            }
-          }
-          if ( document.getElementById("spm_titulograf_" + n) != null && document.getElementById("spm_conteudograf_" + n) != null) {
-              document.getElementById("spm_titulograf_" + n).classList.add("titulofixa");
-              document.getElementById("spm_conteudograf_" + n).style.display = "block";
-          }
-        
-      }
-
-      let smp_exec = function (cmd) {
-          eval(cmd);
-      }
-
-      let spm_c = 0;
-      let registermenu = function (posit, titulo, dados) {
-          
-          let spmsubtitulo = document.createElement("div");
-          spmsubtitulo.id = "spm_titulo_" + spm_c;
-          document.body.append(spmsubtitulo);
-
-          let smnt = document.getElementById("spm_titulo_" + spm_c);
-          smnt.innerHTML = `
-          
-          <style>
-              #spm_titulograf_${spm_c} {
-              position: fixed;
-              z-index: 1001;
-              top: 0px;
-              left: ${(posit)}px;
-              width: auto;
-              height: 35px;
-              background-color: var(--panel);
-              color: var(--text);
-              text-align: left;
-              padding-right: 10px;
-              padding-left: 10px;
-              line-height: 35px;
-              font-size: 11px;
-              font-weight: bold;
-              cursor: pointer;
-              text-transform: uppercase;
-              }
-
-              #spm_titulograf_${spm_c}:hover {
-              background-color: var(--accent) !important;
-              color: var(--panel) !important;
-              }
-
-              .titulofixa {
-              background-color: var(--accent) !important;
-              color: var(--panel) !important;
-              }
-          </style>
-
-          <div id="spm_titulograf_${spm_c}" onmouseover="spm_fechamenus()" onclick="spm_abreefecha(${spm_c})">${titulo}</div>
-          `;
-
-
-          let spmconteudo = document.createElement("div");
-          spmconteudo.id = "spm_conteudo_" + spm_c;
-          document.body.append(spmconteudo);
-
-          let smntc = document.getElementById("spm_conteudo_" + spm_c);
-          let code = `
-          <style>
-
-              #spm_conteudo {
-              
-              }
-              
-              #spm_conteudograf_${spm_c} {
-              display: none;
-              width: auto;
-              position: fixed;
-              top: 37px;
-              left: ${posit - 4}px;
-              z-index: 999;
-              background-color: var(--panel);
-              color: var(--text);
-              box-shadow: 5px 4px 11px 0px var(--shadow);
-              padding: 2px;
-              height: auto;
-              border: 2px solid var(--panel);
-              min-width: 150px;
-              }
-
-              #spm_conteudograf_${spm_c} .item {
-              padding-right: 10px;
-              padding-left: 10px;
-              line-height: 40px;
-              font-size: 11px;
-              font-weight: bold;
-              cursor: pointer;
-              text-transform: uppercase;
-              background-color: var(--panel);
-              color: var(--text);
-              width: 100%;
-              height: 40px;
-              }
-
-              #spm_conteudograf_${spm_c} .item:hover {
-              background-color: var(--accent) !important;
-              color: var(--panel) !important;
-              }
-
-              #spm_conteudograf_${spm_c} hr {
-              padding-right: 10px;
-              padding-left: 10px;
-              line-height: 40px;
-              font-size: 11px;
-              background-color: var(--panel);
-              color: var(--text);
-              width: 100%;
-              border: none;
-              border-top: 1px solid var(--muted);
-              opacity: .5;
-              cursor: default !important;
-              }
-          </style>
-          
-          <div id="spm_conteudograf_${spm_c}">
-          
-          `;
-
-          for (let i = 0; i < dados.length; i++) {
-
-              if (dados[i].label == "-" || dados[i].label == "--" || dados[i].label == "---") {
-                code += `<hr></hr>`
-              } else {
-                code += `<div class="item" onclick="smp_exec('${dados[i].run}'); spm_fechamenus();">${dados[i].label}</div>`;
-              }
-
-          }
-
-          code += `</div>`;
-
-          smntc.innerHTML = code;
-          spm_c++;
-
-      }
 
     </script>
 
