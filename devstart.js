@@ -383,13 +383,21 @@ window.exemploviz = function () {
 
 window.exemplodatainout = function () {
   code("https://omnidocs.vercel.app/livros/assets/codigojs/canvasdadosenvia.js", "Javascript", 604, 237, 335, -1500, "Saída de Dados");
-  runcode("Saída de Dados");
-  samewindowcoderun("Saída de Dados");
   code("https://omnidocs.vercel.app/livros/assets/codigojs/canvasdadosrecebidos.js", "Javascript", 423, 200, 1112, -1850, "Entrada de Dados");
-  linkdata("Saída de Dados", "Entrada de Dados");
-  samewindowcoderun("Entrada de Dados");
-
   center("Entrada de Dados");
+
+  setTimeout(function () {
+    linkdata("Saída de Dados", "Entrada de Dados");
+  }, 2500);
+
+  setTimeout(function () {
+    samewindowcoderun("Saída de Dados");
+  }, 2600);
+  
+  setTimeout(function () {
+    samewindowcoderun("Entrada de Dados");
+  }, 2700);
+  
 }
 
 
