@@ -807,6 +807,38 @@ window.exemplodatainout = function () {
   
 }
 
+window.dicionariohtml = function () {
+  if (!exist("Dicionário HTML")) {
+    newidoc(`https://omnidocs.vercel.app/glossario/web.html?filtra=_html&titulo=Dicionário%20HTML&bg=${getcssv("--accent")}&fg=${getcssv("--bg")}`, "Dicionário HTML", 810, 990, -810, 990);
+  }
+
+  center("Dicionário HTML");
+}
+
+window.dicionariocss = function () {
+  if (!exist("Dicionário CSS")) {
+    newidoc(`https://omnidocs.vercel.app/glossario/web.html?filtra=_css&titulo=Dicionário%20CSS&bg=${getcssv("--accent")}&fg=${getcssv("--bg")}`, "Dicionário CSS", 930, 990, 180, 990);
+  }
+
+  center("Dicionário CSS");
+}
+
+window.exemplosweb = function () {
+  if (!exist("Exemplos HTML, CSS e SVG")) {
+    newidoc(`https://omnidocs.vercel.app/glossario/web.html?filtra=aula-web&titulo=Exemplos%20desenvolvido%20em%20aula&bg=${getcssv("--accent")}&fg=${getcssv("--bg")}`, "Exemplos HTML, CSS e SVG", 1110, 990, -2100, 990);
+  }
+
+  center("Exemplos HTML, CSS e SVG");
+}
+
+window.exemplosdgen = function () {
+  if (!exist("Exemplos Javascript, P5, D3 e SVG")) {
+    newidoc(`https://omnidocs.vercel.app/glossario/web.html?filtra=aula-dgen&titulo=Exemplos%20desenvolvido%20em%20aula&bg=${getcssv("--accent")}&fg=${getcssv("--bg")}`, "Exemplos Javascript, P5, D3 e SVG", 1110, 990, -3390, 990);
+  }
+
+  center("Exemplos Javascript, P5, D3 e SVG");
+}
+
 
 let getcssv = function (v) {
     return getComputedStyle(document.documentElement).getPropertyValue(v).slice(1);
