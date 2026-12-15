@@ -52,6 +52,8 @@ $_GET = [];
     padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
     overflow:hidden;
   }
+  /* camada do fundo configurável (setBackground / transitionBackground): fixa na tela, sob a grade */
+  #bgLayer{ position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden; }
   #viewport{
     position:fixed; inset:0; overflow:hidden; touch-action:none;
     background-image: radial-gradient(var(--grid-dot) 1.4px, transparent 1.4px);
@@ -229,6 +231,11 @@ $_GET = [];
   #viewControls button:hover{background:var(--panel-border);}
   #zoomLabel{font-size:11px; color:var(--muted); padding:2px 0; text-align:center;}
   #viewControls hr{width:100%; border:none; border-top:1px solid var(--panel-border); margin:3px 0;}
+  /* miniMap(): mapa reduzido (lado maior 200 px, proporção da janela), no mesmo plano dos controles */
+  #miniMap{ position:fixed; z-index:9999; width:200px; height:125px; box-sizing:border-box;
+    background:var(--panel); border:1px solid var(--panel-border); border-radius:8px; overflow:hidden;
+    box-shadow:0 4px 14px var(--shadow); }
+  #miniMap canvas{ display:block; width:100%; height:100%; touch-action:none; cursor:grab; }
   .link{ stroke:var(--accent); stroke-width:2; opacity:.85; transition:opacity .15s ease; }
   /* highlight(): área de captura larga sobre cada linha do connect() e esmaecimento do que está fora do grupo */
   .link-hit{ stroke:transparent; stroke-width:16; pointer-events:none; }
@@ -1346,6 +1353,36 @@ maximizada, vale para o tamanho/posição que ela recupera ao restaurar.</p>
 <p>Torna o fundo do ambiente transparente, para integrar melhor quando o Canvas Infinito é embutido sobre outra interface.</p>
 <code class="sig">setOpaqueBackground()</code>
 <p>Devolve o fundo do ambiente à cor sólida do tema atual.</p>
+<hr>
+<h4>Mapa</h4>
+<code class="sig">miniMap(posição)</code>
+<p>Mostra um mapa reduzido do canvas, fixo na tela como os controles: cada janela aparece como um
+retângulo na cor <code>--muted</code> do tema, com as proporções e posições relativas, e a tela visível aparece como um
+retângulo só de bordas. Arraste esse retângulo para mover o canvas; clique em outro ponto do mapa para levar a tela até
+ali. <code>posição</code> combina um termo vertical (<code>top</code>, <code>center</code>, <code>bottom</code>) e um horizontal
+(<code>left</code>, <code>center</code>, <code>right</code>), como <code>"top right"</code>, <code>"center left"</code>,
+<code>"bottom center"</code> ou <code>"center center"</code>. Com um só termo, o eixo que faltar fica embaixo ou à esquerda
+(<code>"right"</code> = embaixo à direita, <code>"top"</code> = no alto à esquerda); sem nada, embaixo à esquerda. Se o mapa
+cair sobre o bloco de controles ou a barra de comando, ele se desloca para o lado. Chamar de novo só muda a posição.
+Tamanho: o mapa tem a mesma proporção da janela do navegador e se ajusta quando ela muda; o lado maior mede 200 px
+(numa tela deitada, 200 px de largura; num celular em pé, 200 px de altura e largura menor).
+Some enquanto houver janela maximizada; widgets não aparecem nele.</p>
+<code class="sig">noMiniMap()</code>
+<p>Retira o mapa da tela.</p>
+<hr>
+<h4>Fundo</h4>
+<code class="sig">setBackground(valor)</code>
+<p>Troca o fundo do ambiente na hora. <code>valor</code> pode ser uma cor CSS (<code>"rgba(20,30,60,.8)"</code>,
+<code>"#223"</code>, <code>"teal"</code>), um gradiente CSS, a URL de uma imagem ou a URL de um vídeo
+(<code>.mp4</code>, <code>.webm</code>, <code>.ogv</code>, <code>.mov</code>, <code>.m4v</code>). Imagem com 400×400 px ou mais
+cobre a tela (centralizada, <code>cover</code>, sem repetir); imagem menor vira padrão repetido no tamanho original.
+Vídeo cobre a tela, sem controles, mudo e em loop (navegadores só tocam sozinhos vídeos sem som). Sem valor, ou com
+<code>"none"</code>, volta ao fundo do tema. O fundo fica fixo na tela (não acompanha pan e zoom), por baixo da grade de
+pontos e das janelas. Devolve uma Promise que se resolve quando o fundo novo está visível.</p>
+<code class="sig">transitionBackground(valor, ms)</code>
+<p>O mesmo que <code>setBackground</code>, com transição (padrão: 400 ms). De cor para cor, a própria cor é
+interpolada; nos outros casos o fundo novo, já carregado, surge por cima do anterior, do transparente ao opaco, e o
+anterior some junto quando o novo pode ter transparência. Também responde por <code>transitBackground</code>.</p>
 <hr>
 <h4>Widgets (janelas flutuantes)</h4>
 <code class="sig">widget(título, w, h, x, y)</code>
@@ -2779,6 +2816,203 @@ janela State aberta, ela própria aparece no texto como <code>state(...)</code>.
   window.setZoom = setZoom; // pode ser chamado pelo console do navegador também
   window.setPan = setPan;
 
+  // ---- miniMap(): mapa reduzido do canvas, fixo na tela como os controles ----
+  // miniMap("bottom left" | "top right" | "center left" | "top" | "right" | "center center" ...)
+  // noMiniMap() retira. Arrastar o retângulo da tela visível move o canvas; clicar fora dele leva a tela até ali.
+  var mm = null;              // { el, cv, ctx, v, h, raf, sig, frame, T, drag }
+  var MM_MAX = 200, MM_PAD = 10;
+  var MM_W = 200, MM_H = 200;  // o lado maior tem 200 px; o outro segue a proporção da janela do navegador
+  function mmSize(){
+    var vw = viewport.clientWidth || window.innerWidth, vh = viewport.clientHeight || window.innerHeight;
+    var a = vh / Math.max(1, vw);
+    if (a <= 1){ MM_W = MM_MAX; MM_H = Math.max(40, Math.round(MM_MAX * a)); }
+    else { MM_H = MM_MAX; MM_W = Math.max(40, Math.round(MM_MAX / a)); }
+    mm.el.style.width = MM_W + 'px';
+    mm.el.style.height = MM_H + 'px';
+  }
+
+  function mmParse(pos){
+    var v = null, h = null, centers = 0;
+    var words = String(pos == null ? '' : pos).toLowerCase().split(/[\s,\-_]+/).filter(Boolean);
+    words.forEach(function(w){
+      if (w === 'top' || w === 'topo' || w === 'cima' || w === 'acima') v = 'top';
+      else if (w === 'bottom' || w === 'baixo' || w === 'embaixo' || w === 'abaixo' || w === 'base') v = 'bottom';
+      else if (w === 'left' || w === 'esquerda') h = 'left';
+      else if (w === 'right' || w === 'direita') h = 'right';
+      else if (w === 'center' || w === 'centre' || w === 'middle' || w === 'centro' || w === 'meio') centers++;
+    });
+    // "center" preenche o eixo que ficou sem valor (primeiro o vertical): "center left", "top center", "center center"
+    while (centers-- > 0){ if (!v) v = 'center'; else if (!h) h = 'center'; }
+    return { v: v || 'bottom', h: h || 'left' };
+  }
+
+  function mmCanvasRectOf(win){
+    var g = (win.classList.contains('maximized') && win._restore) ? win._restore : win.style;
+    var x = parseFloat(g.left), y = parseFloat(g.top), w = parseFloat(g.width), h = parseFloat(g.height);
+    if (!isFinite(w)) w = win.offsetWidth;
+    if (!isFinite(h)) h = win.offsetHeight;
+    if (!isFinite(x) || !isFinite(y)) return null;
+    return { x: x, y: y, w: w, h: h };
+  }
+  function mmView(){
+    return { x: -pan.x, y: -pan.y, w: viewport.clientWidth / zoom, h: viewport.clientHeight / zoom };
+  }
+
+  function mmLayout(){
+    if (!mm) return;
+    mmSize();
+    var s = mm.el.style, m = 12;
+    s.top = s.bottom = s.left = s.right = 'auto'; s.transform = '';
+    if (mm.v === 'top') s.top = 'calc(' + m + 'px + env(safe-area-inset-top,0px))';
+    else if (mm.v === 'bottom') s.bottom = 'calc(' + m + 'px + env(safe-area-inset-bottom,0px))';
+    else s.top = 'calc(50% - ' + (MM_H / 2) + 'px)';
+    if (mm.h === 'left') s.left = m + 'px';
+    else if (mm.h === 'right') s.right = m + 'px';
+    else s.left = 'calc(50% - ' + (MM_W / 2) + 'px)';
+    // não cobrir o bloco de controles nem a barra de comando
+    function hits(o){
+      if (!o || o.style.display === 'none' || !o.offsetWidth) return null;
+      var a = mm.el.getBoundingClientRect(), b = o.getBoundingClientRect();
+      return (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) ? b : null;
+    }
+    var W = window.innerWidth, H = window.innerHeight, b;
+    // bloco de controles (coluna vertical): desvia para o lado; se não couber, para cima/baixo dele
+    if ((b = hits(viewControls))){
+      if (mm.h === 'right' && b.left - 8 - MM_W >= 8) s.right = (W - b.left + 8) + 'px';
+      else if (mm.v === 'top') s.top = (b.bottom + 8) + 'px';
+      else { s.top = 'auto'; s.transform = ''; s.bottom = (H - b.top + 8) + 'px'; }
+    }
+    // barra de comando (faixa horizontal): desvia para cima dela (ou para baixo, se o mapa estiver no alto)
+    if ((b = hits(consoleBar))){
+      if (mm.v === 'top') s.top = (b.bottom + 8) + 'px';
+      else { s.top = 'auto'; s.bottom = (H - b.top + 8) + 'px'; }
+    }
+    // nunca sair da tela
+    var a = mm.el.getBoundingClientRect();
+    if (a.left < 8) { s.right = 'auto'; s.left = '8px'; }
+    if (a.top < 8) { s.bottom = 'auto'; s.top = '8px'; }
+  }
+
+  // transformação canvas -> mapa (congelada durante o arrasto, para o mapa não mudar de escala sob o dedo)
+  function mmComputeT(rects, view){
+    var x0 = view.x, y0 = view.y, x1 = view.x + view.w, y1 = view.y + view.h;
+    rects.forEach(function(r){ x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); });
+    var bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
+    var iw = MM_W - 2 * MM_PAD - 2, ih = MM_H - 2 * MM_PAD - 2;
+    var k = Math.min(iw / bw, ih / bh);
+    return { k: k, ox: MM_PAD + 1 + (iw - bw * k) / 2 - x0 * k, oy: MM_PAD + 1 + (ih - bh * k) / 2 - y0 * k };
+  }
+
+  function mmDraw(force){
+    if (!mm) return;
+    var hide = maximizedCount > 0;
+    mm.el.style.display = hide ? 'none' : '';
+    if (hide) return;
+    var rects = [];
+    windows.forEach(function(w){
+      if (!w.isConnected || w.classList.contains('widget') || w.style.display === 'none') return;
+      var r = mmCanvasRectOf(w); if (r) rects.push(r);
+    });
+    var view = mmView();
+    var cs = getComputedStyle(mm.el);
+    var muted = cs.getPropertyValue('--muted').trim() || '#888';
+    var accent = cs.getPropertyValue('--accent').trim() || '#4a7dff';
+    var sig = JSON.stringify([rects, view, muted, accent, viewport.clientWidth, viewport.clientHeight, MM_W, MM_H]);
+    if (!force && sig === mm.sig) return;
+    mm.sig = sig;
+    if (!mm.drag) mm.T = mmComputeT(rects, view);
+    var T = mm.T, ctx = mm.ctx, dpr = window.devicePixelRatio || 1;
+    if (mm.cv.width !== Math.round(MM_W * dpr) || mm.cv.height !== Math.round(MM_H * dpr)) {
+      mm.cv.width = Math.round(MM_W * dpr); mm.cv.height = Math.round(MM_H * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, MM_W, MM_H);
+    ctx.fillStyle = muted;
+    ctx.strokeStyle = muted;
+    ctx.lineWidth = 1;
+    rects.forEach(function(r){
+      var x = r.x * T.k + T.ox, y = r.y * T.k + T.oy, w = Math.max(2, r.w * T.k), h = Math.max(2, r.h * T.k);
+      ctx.globalAlpha = 0.45; ctx.fillRect(x, y, w, h);
+      ctx.globalAlpha = 0.9;  ctx.strokeRect(x + 0.5, y + 0.5, Math.max(1, w - 1), Math.max(1, h - 1));
+    });
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.5;
+    var vx = view.x * T.k + T.ox, vy = view.y * T.k + T.oy;
+    ctx.strokeRect(vx, vy, Math.max(3, view.w * T.k), Math.max(3, view.h * T.k));
+    mm.frame = { x: vx, y: vy, w: view.w * T.k, h: view.h * T.k };
+  }
+
+  function mmLoop(){
+    if (!mm) return;
+    mm.tick = (mm.tick || 0) + 1;
+    if (mm.tick % 20 === 0) mmLayout();
+    mmDraw(false);
+    mm.raf = requestAnimationFrame(mmLoop);
+  }
+
+  // leva a tela para que o ponto (mx, my) do mapa fique no centro dela
+  function mmCenterOn(mx, my){
+    var T = mm.T, view = mmView();
+    var cx = (mx - T.ox) / T.k, cy = (my - T.oy) / T.k;
+    pan.x = -(cx - view.w / 2); pan.y = -(cy - view.h / 2);
+    applyTransform();
+  }
+
+  function miniMap(pos){
+    var p = mmParse(pos);
+    if (!mm){
+      var el = document.createElement('div');
+      el.id = 'miniMap';
+      el.title = 'Mapa do canvas: arraste o retângulo para mover a tela';
+      var cv = document.createElement('canvas');
+      el.appendChild(cv);
+      document.body.appendChild(el);
+      mm = { el: el, cv: cv, ctx: cv.getContext('2d'), sig: '', drag: null };
+      cv.addEventListener('pointerdown', function(e){
+        e.preventDefault(); e.stopPropagation();
+        var b = cv.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top, f = mm.frame;
+        var inside = f && mx >= f.x - 3 && mx <= f.x + f.w + 3 && my >= f.y - 3 && my <= f.y + f.h + 3;
+        mm.drag = { lx: mx, ly: my };
+        if (!inside) mmCenterOn(mx, my);          // clique fora do retângulo: a tela vai até ali
+        cv.setPointerCapture(e.pointerId);
+        cv.style.cursor = 'grabbing';
+      });
+      cv.addEventListener('pointermove', function(e){
+        var b = cv.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top;
+        if (!mm.drag){
+          var f = mm.frame;
+          cv.style.cursor = (f && mx >= f.x - 3 && mx <= f.x + f.w + 3 && my >= f.y - 3 && my <= f.y + f.h + 3) ? 'grab' : 'pointer';
+          return;
+        }
+        pan.x -= (mx - mm.drag.lx) / mm.T.k;
+        pan.y -= (my - mm.drag.ly) / mm.T.k;
+        mm.drag.lx = mx; mm.drag.ly = my;
+        applyTransform();
+        mmDraw(true);
+      });
+      var end = function(){ if (!mm || !mm.drag) return; mm.drag = null; cv.style.cursor = 'grab'; mmDraw(true); };
+      cv.addEventListener('pointerup', end);
+      cv.addEventListener('pointercancel', end);
+      cv.addEventListener('wheel', function(e){ e.preventDefault(); }, { passive: false });
+      mm.raf = requestAnimationFrame(mmLoop);
+      window.addEventListener('resize', mmLayout);
+    }
+    mm.v = p.v; mm.h = p.h;
+    mmLayout();
+    mmDraw(true);
+    return p.v + ' ' + p.h;
+  }
+  function noMiniMap(){
+    if (!mm) return;
+    cancelAnimationFrame(mm.raf);
+    window.removeEventListener('resize', mmLayout);
+    mm.el.remove();
+    mm = null;
+  }
+  window.miniMap = miniMap; // pode ser chamado pelo console do navegador também
+  window.noMiniMap = noMiniMap;
+
   // tilt(): guarda o pan atual, passa por quatro posições distantes (esquerda, cima, direita, baixo) e volta ao pan
   // guardado. Serve para restaurar o sistema de coordenadas quando algum site embutido o bagunça.
   // Cada passo espera um quadro de tela e força o navegador a processar a posição, senão os quatro setPan
@@ -2883,6 +3117,185 @@ janela State aberta, ela própria aparece no texto como <code>state(...)</code>.
   function setOpaqueBackground(){ document.body.classList.remove('bg-transparent'); }
   window.setTransparentBackground = setTransparentBackground; // pode ser chamado pelo console do navegador também
   window.setOpaqueBackground = setOpaqueBackground;
+
+  // ---- fundo: cor, imagem (cobrindo ou em padrão) ou vídeo, com ou sem transição ----
+  // setBackground(valor) / transitionBackground(valor [, ms]) — ver help(), seção "Fundo"
+  (function () {
+    'use strict';
+
+    var VIDEO_EXT = /\.(mp4|webm|ogv|ogg|mov|m4v)(\?|#|$)/i;
+    var OPAQUE_IMG = /\.(jpe?g)(\?|#|$)/i;   // formatos sem transparência
+    var BIG = 400;                           // limite entre "cobre a tela" e "padrão repetido"
+    var seq = 0;                             // só o pedido mais recente vale
+
+    function layer() {
+      var L = document.getElementById('bgLayer');
+      if (!L) {
+        L = document.createElement('div');
+        L.id = 'bgLayer';
+        L.style.cssText = 'position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;';
+        // antes do #viewport: fica por baixo da grade de pontos e das janelas
+        document.body.insertBefore(L, document.getElementById('viewport') || document.body.firstChild);
+      }
+      return L;
+    }
+
+    function isColor(v) { return window.CSS && CSS.supports && CSS.supports('color', v); }
+    function isGradient(v) { return /^\s*(repeating-)?(linear|radial|conic)-gradient\(/i.test(v); }
+    function colorAlpha(v) {
+      var probe = document.createElement('div');
+      probe.style.color = v;
+      document.body.appendChild(probe);
+      var c = getComputedStyle(probe).color;
+      probe.remove();
+      var m = /rgba?\(([^)]+)\)/.exec(c);
+      if (!m) return 1;
+      var p = m[1].split(/[\s,\/]+/).filter(Boolean);
+      return p.length > 3 ? parseFloat(p[3]) : 1;
+    }
+
+    function baseStyle(el) {
+      el.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;opacity:1;';
+      el.className = 'bg-item';
+      return el;
+    }
+
+    // prepara o elemento do fundo novo, sem colocá-lo na tela; cb(el, opaco) ou cb(null) em caso de erro
+    function build(v, cb) {
+      v = (v == null) ? '' : String(v).trim();
+      if (v === '' || v.toLowerCase() === 'none') return cb('none', false);
+
+      if (isColor(v)) {
+        var c = baseStyle(document.createElement('div'));
+        c.style.backgroundColor = v;
+        c.dataset.kind = 'color';
+        return cb(c, colorAlpha(v) >= 1);
+      }
+      if (isGradient(v)) {
+        var g = baseStyle(document.createElement('div'));
+        g.style.backgroundImage = v;
+        g.style.backgroundSize = 'cover';
+        return cb(g, false);
+      }
+      if (VIDEO_EXT.test(v) || /^data:video\//i.test(v)) return buildVideo(v, cb);
+
+      // imagem: carrega primeiro para saber o tamanho natural
+      var img = new Image();
+      img.onload = function () {
+        var d = baseStyle(document.createElement('div'));
+        var big = img.naturalWidth >= BIG && img.naturalHeight >= BIG;
+        d.style.backgroundImage = 'url("' + v.replace(/"/g, '\\"') + '")';
+        if (big) {
+          d.style.backgroundPosition = 'center center';
+          d.style.backgroundSize = 'cover';
+          d.style.backgroundRepeat = 'no-repeat';
+        } else {
+          d.style.backgroundPosition = '0 0';
+          d.style.backgroundSize = 'auto auto';
+          d.style.backgroundRepeat = 'repeat';
+        }
+        d.dataset.kind = big ? 'image' : 'pattern';
+        cb(d, OPAQUE_IMG.test(v));
+      };
+      img.onerror = function () { buildVideo(v, cb, true); }; // sem extensão conhecida: pode ser vídeo
+      img.src = v;
+    }
+
+    function buildVideo(v, cb, guessing) {
+      var vid = baseStyle(document.createElement('video'));
+      vid.style.objectFit = 'cover';
+      vid.muted = true;            // navegadores só tocam sozinho vídeos sem som
+      vid.defaultMuted = true;
+      vid.loop = true;
+      vid.autoplay = true;
+      vid.playsInline = true;
+      vid.controls = false;
+      vid.setAttribute('muted', '');
+      vid.setAttribute('playsinline', '');
+      vid.setAttribute('disablepictureinpicture', '');
+      vid.preload = 'auto';
+      vid.dataset.kind = 'video';
+      var done = false;
+      vid.addEventListener('loadeddata', function () {
+        if (done) return; done = true;
+        var p = vid.play(); if (p && p.catch) p.catch(function () {});
+        cb(vid, true);
+      });
+      vid.addEventListener('error', function () {
+        if (done) return; done = true;
+        console.warn((guessing ? 'setBackground: não consegui abrir "' + v + '" nem como imagem nem como vídeo.' : 'setBackground: não consegui abrir o vídeo "' + v + '".'));
+        cb(null);
+      });
+      vid.src = v;
+    }
+
+    function stopMedia(el) { if (el && el.tagName === 'VIDEO') { try { el.pause(); el.removeAttribute('src'); el.load(); } catch (e) {} } }
+    function clearItems(L, keep) {
+      [].slice.call(L.children).forEach(function (ch) { if (ch !== keep) { stopMedia(ch); ch.remove(); } });
+    }
+
+    window.setBackground = function (v) {
+      var my = ++seq;
+      return new Promise(function (resolve) {
+        build(v, function (el) {
+          if (my !== seq) { stopMedia(el && el.tagName ? el : null); return resolve(false); } // chegou um pedido mais novo
+          if (!el) return resolve(false);
+          var L = layer();
+          if (el === 'none') { clearItems(L); return resolve(true); }
+          L.appendChild(el);
+          clearItems(L, el);
+          resolve(true);
+        });
+      });
+    };
+
+    window.transitionBackground = function (v, ms) {
+      var dur = (typeof ms === 'number' && ms >= 0) ? ms : 400;
+      var my = ++seq;
+      return new Promise(function (resolve) {
+        build(v, function (el, opaque) {
+          if (my !== seq) { stopMedia(el && el.tagName ? el : null); return resolve(false); }
+          if (!el) return resolve(false);
+          var L = layer();
+          var olds = [].slice.call(L.children);
+          var ease = 'opacity ' + dur + 'ms ease';
+
+          // cor -> cor: interpola a própria cor (sem o tema aparecer no meio do caminho)
+          var top = olds[olds.length - 1];
+          if (el !== 'none' && el.dataset.kind === 'color' && olds.length === 1 && top.dataset.kind === 'color') {
+            top.style.transition = 'background-color ' + dur + 'ms ease';
+            void top.offsetWidth;
+            top.style.backgroundColor = el.style.backgroundColor;
+            return setTimeout(function () { top.style.transition = ''; resolve(my === seq); }, dur + 20);
+          }
+
+          // demais casos: o novo surge por cima, do transparente ao opaco; se ele puder ter
+          // transparência (cor rgba, png, gif, gradiente) ou for "none", o antigo some ao mesmo tempo
+          if (el !== 'none') {
+            el.style.opacity = '0';
+            el.style.transition = ease;
+            L.appendChild(el);
+          }
+          var fadeOld = el === 'none' || !opaque;
+          olds.forEach(function (o) {
+            o.style.transition = ease;
+            void o.offsetWidth;
+          });
+          if (el !== 'none') void el.offsetWidth;
+          requestAnimationFrame(function () {
+            if (el !== 'none') el.style.opacity = '1';
+            if (fadeOld) olds.forEach(function (o) { o.style.opacity = '0'; });
+          });
+          setTimeout(function () {
+            olds.forEach(function (o) { if (o.parentNode === L) { stopMedia(o); o.remove(); } });
+            if (el !== 'none') el.style.transition = '';
+            resolve(my === seq);
+          }, dur + 30);
+        });
+      });
+    };
+    window.transitBackground = window.transitionBackground; // nome curto, mesmo efeito
+  })();
 
   // ---- buscar / localizar janela ----
   var btnSearch = document.getElementById('btnSearch');
@@ -3850,6 +4263,7 @@ if (
 
 
  // --- IMPLEMENTAÇÕES PRÓPRIAS ------------------------------------------------------------------
+
 
 /*
 
