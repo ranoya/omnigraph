@@ -4,6 +4,7 @@ setTheme("Light");
 centerControls();
 setTransparentBackground();
 inertia();
+miniMap();
 
 
 // =================================================================================================
@@ -1533,24 +1534,30 @@ datatgsdata("https://docs.google.com/spreadsheets/d/1FbY8hPtM8IxEJ26ybMZHpMrHdk-
 
 dataset("https://docs.google.com/spreadsheets/d/15lB-WclGe0WVET1yg94tZMOc5zVi6lufmv0vQZyXmYA/edit?gid=0#gid=0", "Planilha Completa");
 
-datatgsdata("https://docs.google.com/spreadsheets/d/15lB-WclGe0WVET1yg94tZMOc5zVi6lufmv0vQZyXmYA/edit?gid=0#gid=0", "Planilha Completa");
+setTimeout(function () {
+  datatgsdata("https://docs.google.com/spreadsheets/d/15lB-WclGe0WVET1yg94tZMOc5zVi6lufmv0vQZyXmYA/edit?gid=0#gid=0", "Planilha Completa");
+}, 1000);
 
 notedb();
 
 notedatat();
 
+newidoc("https://www.youtube.com/embed/hs-UBRJyFKI?si=OPKF2OIUZ-3bSeTQ&amp;start=2251", "Usando Omnigraph / Omnicode Canvas", 900, 480, -1020, 240);
+snap();
 
-setPosition("Instruções DATAT", 900, 960, -990, 780);
-setPosition("Instruções SQL", 900, 960, -1020, -780);
-setPosition("Query 1", 540, 780, -60, -780);
-setPosition("Query 2", 930, 780, 540, -780);
-setPosition("DataT 2", 480, 750, 0, 990);
-setPosition("DataT 1", 930, 750, 540, 990);
+
+
 setZoom(.6);
 
 setTimeout(function () {
+  setPosition("Instruções DATAT", 900, 960, -1020, 780);
+  setPosition("Instruções SQL", 900, 960, -1020, -780);
+  setPosition("Query 1", 540, 780, -60, -780);
+  setPosition("Query 2", 930, 780, 540, -780);
+  setPosition("DataT 1", 480, 750, 0, 990);
+  setPosition("DataT 2", 930, 750, 540, 990);
   center("Planilha Simplificada");
-}, 1500);
+}, 3500);
 
 
 //
