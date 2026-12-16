@@ -2,7 +2,7 @@ devmode();
 ungroovy();
 setTheme("Light");
 centerControls();
-setTransparentBackground();
+setBackground("#debe34");
 inertia();
 miniMap();
 
