@@ -3807,3 +3807,362 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
     return win;
   };
 })();
+
+//
+// -- BLOCO VISUAL: MAP ------------------------------------------------------------------
+//
+// Bloco do Canvas Infinito que passa cada linha dos dados por um trecho de código: recebe um array
+// por datain, roda um loop em que o miolo é escrito pelo usuário e envia o resultado por dataout.
+//
+// Uso:  vmap(titulo, codigo, w, h, x, y)      (todos opcionais; null = padrão)
+//
+//       titulo      título da janela; sem ele: "map 1", "map 2"...
+//       codigo      miolo inicial do loop, em texto; sem ele: dataout = datain;
+//       w, h, x, y  tamanho e posição, como em rundoc()
+//
+//       Ex.:  vmap("Preço em dólar", "datain.usd = datain.preco / 5;\ndataout = datain;")
+//
+// No miolo:  datain       a linha atual
+//            dataout      o que vai para a saída; começa vazio em cada linha, e "", null e
+//                         undefined não entram (0 e false entram)
+//            i            o índice da linha; fulldatain é o array inteiro
+//            blockdataout o que já foi para a saída
+//            continue;    pula a linha
+//
+// Para filtrar, basta "if (datain.preco > 1500) dataout = datain;": as outras linhas ficam de fora.
+//
+// Roda 1,5 s depois da última tecla, na hora com Ctrl+Enter e a cada dado recebido. Cada execução
+// usa uma cópia nova dos dados, então alterar datain não se acumula. O código roda no próprio
+// ambiente do canvas (enxerga a DataT e as suas funções); um loop infinito trava a página.
+//
+// Atalhos: Tab / Shift+Tab = indentar · Ctrl+/ = comentar · Ctrl+Enter = rodar já
+// O ícone </> na aba mostra o código completo, pronto para o editor de código.
+//
+(function () {
+  'use strict';
+
+  var LARGURA = 460, ALTURA = 230; // tamanho inicial, quando nenhum é informado
+  var PAUSA = 1500;                // ms sem digitar antes de rodar
+  var PADRAO = '// EXAMPLE\ndataout = datain;';
+  var seq = 0;
+
+  var ANTES = [
+    'let fulldatain = $_DATA;',
+    'let datain = "";',
+    'let blockdataout = [];',
+    'let blockcounter = 0;',
+    'let dataout = "";',
+    '',
+    'for (let i=0; i<fulldatain.length; i++) {',
+    '  datain = fulldatain[i];',
+    '  dataout = "";',
+    '  // INÍCIO DO LOOP PROGRAMADO',
+    ''
+  ].join('\n');
+  var DEPOIS = [
+    '',
+    '  // FIM DO LOOP PROGRAMADO',
+    '  if (typeof dataout != "undefined" && dataout != null && dataout !== "") {',
+    '    blockdataout[blockcounter] = dataout;',
+    '    blockcounter++;',
+    '  }',
+    '}',
+    '$_DATAOUT = blockdataout;'
+  ].join('\n');
+  function completo(miolo) { // recua o miolo, a não ser que haja texto entre crases, que o recuo alteraria
+    return ANTES + (miolo.indexOf('`') === -1 ? miolo.replace(/^(?=.)/gm, '  ') : miolo) + DEPOIS;
+  }
+
+  var FONTE = '"Fira Code","JetBrains Mono","SF Mono",Menlo,Consolas,"Liberation Mono",monospace';
+  var CSS =
+    '.vmp{position:absolute;inset:0;padding:8px;display:flex;flex-direction:column;gap:8px;overflow:hidden;background:var(--win-bg);color:var(--text);font-size:12px}' +
+    '.vmp-area{position:relative;flex:1;min-height:0;border:1px solid var(--text);overflow:hidden}' +
+    '.vmp-hl,.vmp-ta{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;padding:8px;font:13px/20px ' + FONTE + ';' +
+      'tab-size:2;white-space:pre;letter-spacing:0;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}' +
+    '.vmp-hl{overflow:hidden;pointer-events:none;padding-right:60px;padding-bottom:60px}' + // folga: acompanha a rolagem do textarea até o fim
+    '.vmp-ta{overflow:auto;resize:none;outline:none;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--text)}' +
+    '.vmp-ta::selection{background:color-mix(in srgb,var(--accent) 32%,transparent)}' +
+    '.vmp-info{flex:none;line-height:16px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.vmp-info.erro{color:#e5484d}' +
+    '.doc-tab .vmp-abrir{display:flex;align-items:center;justify-content:center;padding:0}' +
+    '.vmp-codigo{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:8px;border:0;outline:none;resize:none;' +
+      'background:transparent;color:var(--text);font:13px/20px ' + FONTE + '}' +
+    // realce: as mesmas cores do editor de código
+    '.vmp .h-dt{color:var(--accent);font-weight:700}.vmp .h-com{font-style:italic}' +
+    '.vmp.escuro .h-kw{color:#c792ea}.vmp.escuro .h-str{color:#c3e88d}.vmp.escuro .h-num{color:#f78c6c}.vmp.escuro .h-com{color:#7a80a3}' +
+    '.vmp.escuro .h-fn,.vmp.escuro .h-prop{color:#82aaff}.vmp.escuro .h-lit{color:#ff9cac}.vmp.escuro .h-bi{color:#ffcb6b}' +
+    '.vmp.claro .h-kw{color:#8250df}.vmp.claro .h-str{color:#0a7f3f}.vmp.claro .h-num{color:#b35900}.vmp.claro .h-com{color:#8a8f98}' +
+    '.vmp.claro .h-fn{color:#1f5fbf}.vmp.claro .h-prop{color:#005cc5}.vmp.claro .h-lit{color:#c4314b}.vmp.claro .h-bi{color:#9a6700}';
+
+  function injetarCSS() {
+    if (document.getElementById('vmp-css')) return;
+    var s = document.createElement('style');
+    s.id = 'vmp-css'; s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+
+  // ---- realce de sintaxe (o do editor de código, só com a parte de JavaScript) ----
+  function conjunto(t) { var o = Object.create(null); t.split(' ').forEach(function (p) { o[p] = 1; }); return o; }
+  var KW = conjunto('break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new of return static super switch throw try typeof var void while with yield async await');
+  var LIT = conjunto('true false null undefined NaN Infinity this');
+  var BI = conjunto('console window document Math JSON Array Object String Number Boolean Date RegExp Map Set Symbol Error parseInt parseFloat isNaN isFinite structuredClone Intl');
+  var DT = conjunto('datain dataout fulldatain blockdataout blockcounter');
+  var RE = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|`(?:\\[\s\S]|[^`\\])*`?)|(0[xXbBoO][\da-fA-F_]+n?|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d+)?n?)|([A-Za-z_$\u00C0-\uFFFF][\w$\u00C0-\uFFFF]*)/g;
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function realcar(src) {
+    var out = '', fim = 0, m;
+    RE.lastIndex = 0;
+    while ((m = RE.exec(src))) {
+      out += esc(src.slice(fim, m.index));
+      var t = m[0], c = '';
+      if (m[1]) c = 'com';
+      else if (m[2]) c = 'str';
+      else if (m[3]) c = 'num';
+      else {
+        var j = RE.lastIndex; while (src.charCodeAt(j) === 32) j++;
+        var k = m.index - 1; while (k >= 0 && src.charCodeAt(k) === 32) k--;
+        if (src.charAt(k) === '.' && src.charAt(k - 1) !== '.') c = src.charAt(j) === '(' ? 'fn' : 'prop';
+        else if (DT[t]) c = 'dt';
+        else if (KW[t]) c = 'kw';
+        else if (LIT[t]) c = 'lit';
+        else if (BI[t]) c = 'bi';
+        else if (src.charAt(j) === '(') c = 'fn';
+      }
+      out += c ? '<span class="h-' + c + '">' + esc(t) + '</span>' : esc(t);
+      fim = RE.lastIndex;
+    }
+    return out + esc(src.slice(fim));
+  }
+  function fundoEscuro(el) {
+    var m = /rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/.exec(getComputedStyle(el).backgroundColor);
+    return !!m && 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] < 128;
+  }
+
+  // ---- teclas de edição (insertText mantém o desfazer do navegador) ----
+  function inserir(ta, texto) {
+    var ok = false;
+    try { ok = document.execCommand(texto === '' ? 'delete' : 'insertText', false, texto); } catch (e) {}
+    if (!ok) {
+      ta.setRangeText(texto, ta.selectionStart, ta.selectionEnd, 'end');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+  function mudarLinhas(ta, fn) { // aplica fn às linhas inteiras que a seleção toca
+    var v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
+    var a = v.lastIndexOf('\n', s - 1) + 1, b = v.indexOf('\n', e > s && v.charAt(e - 1) === '\n' ? e - 1 : e);
+    if (b < 0) b = v.length;
+    var velho = v.slice(a, b), novo = fn(velho.split('\n')).join('\n');
+    if (novo === velho) return;
+    ta.setSelectionRange(a, b);
+    inserir(ta, novo);
+    if (s === e) { var p = Math.max(a, s + novo.length - velho.length); ta.setSelectionRange(p, p); }
+    else ta.setSelectionRange(a, a + novo.length);
+  }
+  function comentar(linhas) {
+    var cheias = linhas.filter(function (l) { return /\S/.test(l); });
+    var todas = cheias.every(function (l) { return /^\s*\/\//.test(l); });
+    return linhas.map(function (l) {
+      return !/\S/.test(l) ? l : todas ? l.replace(/^(\s*)\/\/ ?/, '$1') : l.replace(/^(\s*)/, '$1// ');
+    });
+  }
+  function novaLinha(ta) {
+    var v = ta.value, s = ta.selectionStart;
+    var antes = v.slice(v.lastIndexOf('\n', s - 1) + 1, s), recuo = /^[ \t]*/.exec(antes)[0];
+    var ult = antes.trimEnd().slice(-1), par = { '{': '}', '[': ']', '(': ')' }[ult];
+    if (par && v.charAt(ta.selectionEnd) === par) {
+      inserir(ta, '\n' + recuo + '  \n' + recuo);
+      var p = s + recuo.length + 3;
+      ta.setSelectionRange(p, p);
+    } else inserir(ta, '\n' + recuo + (par ? '  ' : ''));
+  }
+
+  // ---- execução ----
+  function compilar(miolo) {
+    return new Function('$_DATA', 'let $_DATAOUT;\n' + completo(miolo) + '\nreturn $_DATAOUT;\n//# sourceURL=vmap-miolo.js');
+  }
+  function linhaDe(e) { var m = /vmap-miolo\.js:(\d+)/.exec(e && e.stack || ''); return m ? +m[1] : 0; }
+  var antesDoMiolo = null; // quantas linhas vêm antes do miolo na função criada (varia entre navegadores)
+  function linhaDoMiolo(e) {
+    if (antesDoMiolo === null) {
+      try { compilar('throw new Error();')([0]); } catch (x) { antesDoMiolo = linhaDe(x) - 1; }
+    }
+    return linhaDe(e) - antesDoMiolo;
+  }
+  function mensagem(e, miolo) {
+    var n = linhaDoMiolo(e), total = miolo.split('\n').length;
+    var t = e instanceof Error ? e.name + ': ' + e.message : String(e);
+    return (n >= 1 && n <= total && !(e instanceof SyntaxError) ? 'Linha ' + n + ' — ' : '') + t;
+  }
+
+  // janela do código completo: só um textarea, preenchido pelo bloco que a abriu
+  window.appvmapcodigo = function (id, p) {
+    injetarCSS();
+    var el = document.getElementById(id), ta = document.createElement('textarea');
+    el.style.position = 'relative';
+    ta.className = 'vmp-codigo';
+    ta.readOnly = true;
+    ta.spellcheck = false;
+    ta.wrap = 'off';
+    ta.setAttribute('aria-label', 'Código completo');
+    ta.dataset.de = p.de;
+    el.appendChild(ta);
+  };
+
+  window.appvmap = function (id, params) {
+    params = params || {};
+    var el = document.getElementById(id), win = el.closest('.win');
+    injetarCSS();
+    el.style.position = 'relative';
+    el.innerHTML =
+      '<div class="vmp">' +
+        '<div class="vmp-area"><pre class="vmp-hl" aria-hidden="true"></pre>' +
+          '<textarea class="vmp-ta" aria-label="Código do loop" wrap="off" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea></div>' +
+        '<div class="vmp-info" role="status"></div>' +
+      '</div>';
+    var raiz = el.querySelector('.vmp'), hl = el.querySelector('.vmp-hl'), ta = el.querySelector('.vmp-ta'), elInfo = el.querySelector('.vmp-info');
+    ta.value = params.codigo === undefined || params.codigo === null ? PADRAO : String(params.codigo);
+
+    var miolo = ta.value;                // o código em vigor: só muda quando a digitação para
+    var dados = null, aviso = 'No Data'; // aviso: o que mostrar quando não há dados válidos
+    var origemAtual = null, espera = 0;
+    var enviou = false;                  // se a última saída enviada veio de uma execução
+
+    // ---- editor ----
+    function rolar() { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; }
+    function pintar() {
+      var escuro = fundoEscuro(raiz);
+      raiz.classList.toggle('escuro', escuro);
+      raiz.classList.toggle('claro', !escuro);
+      hl.innerHTML = realcar(ta.value) + '\n';
+      rolar();
+    }
+    ta.addEventListener('scroll', rolar);
+    ta.addEventListener('input', function () {
+      pintar();
+      clearTimeout(espera);
+      espera = setTimeout(usarTexto, PAUSA);
+    });
+    ta.addEventListener('keydown', function (e) {
+      var mod = e.ctrlKey || e.metaKey;
+      if (e.isComposing) return;
+      if (mod && e.key === 'Enter') { e.preventDefault(); usarTexto(); }
+      else if (mod && (e.key === '/' || e.code === 'Slash')) { e.preventDefault(); mudarLinhas(ta, comentar); }
+      else if (e.key === 'Tab' && !mod && !e.altKey) {
+        e.preventDefault();
+        if (e.shiftKey) mudarLinhas(ta, function (ls) { return ls.map(function (l) { return l.replace(/^( {1,2}|\t)/, ''); }); });
+        else if (ta.selectionStart === ta.selectionEnd) inserir(ta, '  ');
+        else mudarLinhas(ta, function (ls) { return ls.map(function (l) { return l && '  ' + l; }); });
+      }
+      else if (e.key === 'Enter' && !mod && !e.altKey && !e.shiftKey) { e.preventDefault(); novaLinha(ta); }
+    });
+    // o tema do canvas mudou: refaz o realce com as cores do tema novo
+    new MutationObserver(function (_, obs) { if (el.isConnected) pintar(); else obs.disconnect(); })
+      .observe(document.documentElement, { attributes: true });
+
+    // ---- rodar e enviar ----
+    function info(t, erro) { elInfo.textContent = elInfo.title = t; elInfo.classList.toggle('erro', !!erro); }
+    function esvaziar() { if (enviou) { enviou = false; saida.send([]); } }
+    function usarTexto() {
+      clearTimeout(espera); espera = 0;
+      miolo = ta.value;
+      atualizarCodigo();
+      rodar(false);
+    }
+    function rodar(dadosNovos) {
+      var r;
+      try {
+        var fn = compilar(miolo);
+        if (!dados) { info(aviso); esvaziar(); return; }
+        r = fn(structuredClone(dados)) || [];
+      } catch (e) {
+        // código com erro: mantém o último resultado enquanto se digita; com dados novos, esvazia,
+        // para não deixar adiante o resultado dos dados antigos
+        info(mensagem(e, miolo), true);
+        if (dadosNovos) esvaziar();
+        return;
+      }
+      if (saida.send(r) === false) { info('dataout não pode conter funções nem elementos do DOM', true); if (dadosNovos) esvaziar(); return; }
+      enviou = true;
+      info(dados.length + ' → ' + r.length + (r.length === 1 ? ' linha' : ' linhas'));
+    }
+
+    // ---- código completo ----
+    function acharCodigo() {
+      return Array.prototype.find.call(document.querySelectorAll('.vmp-codigo'), function (t) { return t.dataset.de === win.dataset.name; });
+    }
+    function atualizarCodigo() { var t = acharCodigo(); if (t) t.value = completo(miolo); }
+    function abrirCodigo() {
+      var nome = win.dataset.name, titulo = 'Código ' + nome;
+      if (!acharCodigo()) {
+        var g = win.classList.contains('maximized') && win._restore ? win._restore : win.style;
+        var x = parseFloat(g.left), y = parseFloat(g.top), w = parseFloat(g.width), h = parseFloat(g.height);
+        window.run(titulo, 'appvmapcodigo', { de: nome }, Math.max(w, 620), 470, x, y + h + 26); // logo abaixo do bloco
+        if (window.connect) window.connect(nome, titulo);
+      }
+      atualizarCodigo();
+      // traz para a vista se estiver fora da tela, atrás de outra janela ou sob o bloco maximizado
+      var t = acharCodigo(), r = t.getBoundingClientRect();
+      var topo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (window.center && (topo !== t || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)) window.center(titulo);
+    }
+    var aba = win.querySelector('.doc-tab');
+    if (aba) {
+      var bt = document.createElement('button');
+      bt.className = 'win-max vmp-abrir'; // win-max: mesmo estilo dos outros botões, e a aba não arrasta a partir dele
+      bt.title = 'Mostrar o código completo, com o loop';
+      bt.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4"/></svg>';
+      bt.addEventListener('click', function (e) { e.stopPropagation(); abrirCodigo(); });
+      aba.appendChild(bt);
+    }
+
+    // ---- ligações com outras janelas ----
+    function receber(d) {
+      dados = Array.isArray(d) && d.length ? d : null;
+      aviso = d === undefined || d === null || Array.isArray(d) ? 'No Data' : 'Wrong Data Format';
+      rodar(true);
+    }
+    var saida = window.dataout(id, 'map');
+    var entrada = window.datain(id, {
+      data: function (d, origem) { origemAtual = origem.title; receber(d); },
+      disconnect: function (origem) {
+        if (origem.title !== origemAtual) return;
+        // se houver outra janela ligada, passa a usar o dado dela
+        var resto = entrada.all(), t = Object.keys(resto).pop();
+        origemAtual = t === undefined ? null : t;
+        receber(t === undefined ? undefined : resto[t]);
+      }
+    });
+    pintar();
+    rodar(false);
+  };
+
+  window.vmap = function (titulo, codigo, w, h, x, y) {
+    var existe = function (t) { return window.exist && window.exist(t); };
+    titulo = titulo === undefined || titulo === null ? '' : String(titulo).trim();
+    if (!titulo) { do { titulo = 'map ' + (++seq); } while (existe(titulo)); }
+    else if (existe(titulo)) { // títulos iguais confundiriam linkdata, connect e a janela do código
+      var base = titulo, k = 1;
+      do { titulo = base + ' ' + (++k); } while (existe(titulo));
+      console.warn('vmap: já existe uma janela "' + base + '"; a nova se chama "' + titulo + '".');
+    }
+    var pos = [w, h, x, y].map(function (v) { return v === null ? undefined : v; });
+    var semPos = pos.every(function (v) { return v === undefined; });
+    if (!semPos) {
+      if (pos[0] === undefined) pos[0] = LARGURA;
+      if (pos[1] === undefined) pos[1] = ALTURA;
+    }
+    var win = window.rundoc(titulo, 'appvmap', { codigo: codigo }, pos[0], pos[1], pos[2], pos[3]);
+    // sem tamanho informado nem posição já gravada para este título: abre compacta, no mesmo centro
+    var gravada = null;
+    try { gravada = localStorage.getItem('infcanvas:' + titulo.toLowerCase()); } catch (e) {}
+    if (semPos && !gravada) {
+      var s = win.style;
+      s.left = parseFloat(s.left) + (parseFloat(s.width) - LARGURA) / 2 + 'px';
+      s.top = parseFloat(s.top) + (parseFloat(s.height) - ALTURA) / 2 + 'px';
+      s.width = LARGURA + 'px';
+      s.height = ALTURA + 'px';
+    }
+    win._minW = 200; win._minH = 130;
+    return win;
+  };
+})();
