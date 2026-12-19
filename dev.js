@@ -2809,8 +2809,17 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
 // Versão visual da btwfilter() da DataT para o Canvas Infinito: recebe dados tabulares por
 // datain, deixa escolher a coluna e a faixa de valores e envia as linhas da faixa por dataout.
 //
-// Uso:  vbtwfilter()                     -> janela "btwfilter 1", "btwfilter 2"...
-//       vbtwfilter(w, h, x, y, titulo)   -> tamanho/posição como em rundoc(), título próprio
+// Uso:  vbtwfilter(titulo, col, fi, w, h, x, y)      (todos opcionais; null = padrão)
+//
+//       titulo      título da janela; sem ele: "btwfilter 1", "btwfilter 2"...
+//       col         coluna inicial; se não existir nos dados recebidos, vale a primeira
+//       fi          filtro inicial, na sintaxe da btwfilter da DataT:
+//                   "> 2000" (até 2000) · "2000 >" (a partir de 2000) · "1000 > 2000" (entre os dois)
+//       w, h, x, y  tamanho e posição, como em rundoc()
+//
+//       Ex.:  vbtwfilter("Preços", "preco", "1000 > 2000", 460, 230, 100, 100)
+//
+// col e fi valem para a primeira tabela recebida; depois, vale o que estiver na janela.
 //
 // O nome tem um "v" (visual) porque a DataT declara btwfilter como const global: se as duas
 // tivessem o mesmo nome, btwfilter() chamaria sempre a da DataT.
@@ -2822,10 +2831,13 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
 //
 // Na seleção: arrastar o meio move, arrastar as bordas redimensiona, duplo clique seleciona tudo.
 //
+// O ícone </> na aba abre uma janela com a chamada equivalente da btwfilter original, por ex.
+// btwfilter(arr, "preco", "1000 > 2000"), que acompanha as mudanças feitas aqui.
+//
 (function () {
   'use strict';
 
-  var LARGURA = 460, ALTURA = 200; // tamanho inicial, quando nenhum é informado
+  var LARGURA = 460, ALTURA = 230; // tamanho inicial, quando nenhum é informado
   var seq = 0;
 
   var CSS =
@@ -2842,7 +2854,17 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
     '.vbf-nums{position:relative;flex:none;height:30px;font-variant-numeric:tabular-nums}' +
     '.vbf-nums span{position:absolute;white-space:nowrap}' +
     '.vbf-lo,.vbf-hi{top:0;left:0;font-weight:600}' +
-    '.vbf-min,.vbf-max{top:16px;color:var(--muted)}.vbf-min{left:0}.vbf-max{right:0}';
+    '.vbf-min,.vbf-max{top:16px;color:var(--muted)}.vbf-min{left:0}.vbf-max{right:0}' +
+    '.doc-tab .vbf-abrir{display:flex;align-items:center;justify-content:center;padding:0}' +
+    '.vbf-codigo{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:8px;border:0;outline:none;resize:none;' +
+      'background:transparent;color:var(--text);font:13px/20px "Fira Code","JetBrains Mono",Menlo,Consolas,monospace}';
+
+  function injetarCSS() {
+    if (document.getElementById('vbf-css')) return;
+    var s = document.createElement('style');
+    s.id = 'vbf-css'; s.textContent = CSS;
+    document.head.appendChild(s);
+  }
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
@@ -2870,13 +2892,42 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
 
   function texto(v) { return String(Number(v.toPrecision(12))); }
 
-  window.appvbtwfilter = function (id) {
-    var el = document.getElementById(id);
-    if (!document.getElementById('vbf-css')) {
-      var s = document.createElement('style');
-      s.id = 'vbf-css'; s.textContent = CSS;
-      document.head.appendChild(s);
+  // número por extenso, sem expoente: a btwfilter original não entende "3e-7"
+  function literal(v) { return v.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }); }
+
+  // lê o filtro com as mesmas expressões regulares da btwfilter original; null = sem limite desse lado
+  function lerFiltro(fi) {
+    var f = { lo: null, hi: null };
+    if (fi === undefined || fi === null || fi === '') return f;
+    fi = String(fi);
+    var n = (fi.match(/\-{0,1}\d{1,20}\.{0,1}\d{0,20}/gi) || []).map(parseFloat);
+    if (/\-{0,1}\d{1,20}\.{0,1}\d{0,20}.{0,2}\>.{0,2}\-{0,1}\d{1,20}\.{0,1}\d{0,20}/i.test(fi)) {
+      f.lo = Math.min(n[0], n[1]); f.hi = Math.max(n[0], n[1]);
     }
+    else if (/\-{0,1}\d{1,20}\.{0,1}\d{0,20}.{0,2}\>/i.test(fi)) f.lo = n[0];
+    else if (/\>.{0,2}\-{0,1}\d{1,20}\.{0,1}\d{0,20}/i.test(fi)) f.hi = n[0];
+    else console.warn('vbtwfilter: não entendi o filtro "' + fi + '". Use "> 2000", "2000 >" ou "1000 > 2000".');
+    return f;
+  }
+
+  // janela do código: só um textarea, preenchido pelo bloco que a abriu
+  window.appvbtwfiltercodigo = function (id, p) {
+    injetarCSS();
+    var el = document.getElementById(id), ta = document.createElement('textarea');
+    el.style.position = 'relative';
+    ta.className = 'vbf-codigo';
+    ta.readOnly = true;
+    ta.spellcheck = false;
+    ta.setAttribute('aria-label', 'Código da btwfilter');
+    ta.dataset.de = p.de;
+    el.appendChild(ta);
+  };
+
+  window.appvbtwfilter = function (id, params) {
+    params = params || {};
+    var el = document.getElementById(id);
+    var win = el.closest('.win');
+    injetarCSS();
     el.style.position = 'relative';
     // linhas de 1px a 45 graus com 3px de intervalo entre elas (período de 4px)
     el.innerHTML =
@@ -2896,10 +2947,12 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
     var q = function (c) { return el.querySelector('.vbf-' + c); };
     var elCol = q('col'), elMsg = q('msg'), elGraf = q('graf'), elFaixa = q('faixa'), elSel = q('sel');
 
-    var dados = [], origemAtual = null, col = null;
+    var dados = [], origemAtual = null;
+    var col = params.col === undefined || params.col === null ? null : String(params.col);
+    var inicial = lerFiltro(params.fi), primeira = true;
     var nums = null;            // valores numéricos da coluna, um por linha; null = nada a filtrar
     var min = 0, max = 0, casas = 0;
-    var lo = null, hi = null;   // limites escolhidos; null = acompanha o extremo dos dados
+    var lo = inicial.lo, hi = inicial.hi;   // limites escolhidos; null = acompanha o extremo dos dados
     var enviou = false;         // se a última saída enviada tinha linhas
     var arrasto = null, quadro = 0;
 
@@ -2955,6 +3008,44 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
       eHi.style.transform = 'translateX(' + xb + 'px)';
     }
 
+    // ---- código equivalente, na sintaxe da btwfilter original ----
+    var elCodigo = null;
+    function codigo() {
+      if (!nums) return '// ' + elMsg.textContent;
+      var fi = lo === null && hi !== null ? '> ' + literal(hi)
+        : lo !== null && hi === null ? literal(lo) + ' >'
+        : literal(vlo()) + ' > ' + literal(vhi());
+      return 'btwfilter(arr, ' + JSON.stringify(col) + ', ' + JSON.stringify(fi) + ')';
+    }
+    function atualizarCodigo() { if (elCodigo && elCodigo.isConnected) elCodigo.value = codigo(); }
+    function abrirCodigo() {
+      var nome = win.dataset.name, titulo = 'Código ' + nome;
+      var achar = function () {
+        return Array.prototype.find.call(document.querySelectorAll('.vbf-codigo'), function (t) { return t.dataset.de === nome; });
+      };
+      var maximizada = win.classList.contains('maximized');
+      elCodigo = achar();
+      var jaAberta = !!elCodigo;
+      if (!jaAberta) {
+        var g = maximizada && win._restore ? win._restore : win.style;
+        var x = parseFloat(g.left), y = parseFloat(g.top), w = parseFloat(g.width), h = parseFloat(g.height);
+        window.rundoc(titulo, 'appvbtwfiltercodigo', { de: nome }, w, 110, x, y + h + 26); // logo abaixo do bloco
+        elCodigo = achar();
+        if (window.connect) window.connect(nome, titulo);
+      }
+      atualizarCodigo();
+      if ((jaAberta || maximizada) && window.center) window.center(titulo);
+    }
+    var aba = win.querySelector('.doc-tab');
+    if (aba) {
+      var bt = document.createElement('button');
+      bt.className = 'win-max vbf-abrir'; // win-max: mesmo estilo dos outros botões, e a aba não arrasta a partir dele
+      bt.title = 'Mostrar o código: a chamada da btwfilter com os parâmetros atuais';
+      bt.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4"/></svg>';
+      bt.addEventListener('click', function (e) { e.stopPropagation(); abrirCodigo(); });
+      aba.appendChild(bt);
+    }
+
     // ---- dados e coluna ----
     function usarColuna() {
       var lista = dados.map(function (r) { return num(r[col]); });
@@ -2969,12 +3060,14 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
       arrasto = null;
       mensagem(nums ? '' : 'Wrong Data Format');
       desenhar();
+      atualizarCodigo();
       enviar();
     }
     function semTabela(msg) {
       dados = []; nums = null; arrasto = null;
       elCol.hidden = true;
       mensagem(msg);
+      atualizarCodigo();
       enviar();
     }
     function receber(d) {
@@ -2983,7 +3076,11 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
       if (!cols) return semTabela('Wrong Data Format');
       dados = d;
       // a coluna e a faixa escolhidas continuam valendo se a nova tabela ainda tiver essa coluna
-      if (cols.indexOf(col) === -1) { col = cols[0]; lo = hi = null; }
+      if (cols.indexOf(col) === -1) {
+        col = cols[0];
+        if (!primeira) lo = hi = null; // na primeira tabela, o filtro inicial (fi) continua valendo
+      }
+      primeira = false;
       elCol.textContent = '';
       cols.forEach(function (c) { elCol.add(new Option(c, c)); });
       elCol.value = col;
@@ -3021,6 +3118,7 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
       if (a === lo && b === hi) return;
       lo = a; hi = b;
       desenhar();
+      atualizarCodigo();
       agendar();
     }
     elFaixa.addEventListener('pointerdown', function (e) {
@@ -3073,13 +3171,26 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
     });
   };
 
-  window.vbtwfilter = function (w, h, x, y, titulo) {
-    if (!titulo) { do { titulo = 'btwfilter ' + (++seq); } while (window.exist && window.exist(titulo)); }
-    var win = window.rundoc(titulo, 'appvbtwfilter', {}, w, h, x, y);
+  window.vbtwfilter = function (titulo, col, fi, w, h, x, y) {
+    var existe = function (t) { return window.exist && window.exist(t); };
+    titulo = titulo === undefined || titulo === null ? '' : String(titulo).trim();
+    if (!titulo) { do { titulo = 'btwfilter ' + (++seq); } while (existe(titulo)); }
+    else if (existe(titulo)) { // títulos iguais confundiriam linkdata, connect e a janela do código
+      var base = titulo, k = 1;
+      do { titulo = base + ' ' + (++k); } while (existe(titulo));
+      console.warn('vbtwfilter: já existe uma janela "' + base + '"; a nova se chama "' + titulo + '".');
+    }
+    var pos = [w, h, x, y].map(function (v) { return v === null ? undefined : v; });
+    var semPos = pos.every(function (v) { return v === undefined; });
+    if (!semPos) {
+      if (pos[0] === undefined) pos[0] = LARGURA;
+      if (pos[1] === undefined) pos[1] = ALTURA;
+    }
+    var win = window.rundoc(titulo, 'appvbtwfilter', { col: col, fi: fi }, pos[0], pos[1], pos[2], pos[3]);
     // sem tamanho informado nem posição já gravada para este título: abre compacta, no mesmo centro
     var gravada = null;
-    try { gravada = localStorage.getItem('infcanvas:' + String(titulo).trim().toLowerCase()); } catch (e) {}
-    if ([w, h, x, y].every(function (v) { return v === undefined; }) && !gravada) {
+    try { gravada = localStorage.getItem('infcanvas:' + titulo.toLowerCase()); } catch (e) {}
+    if (semPos && !gravada) {
       var s = win.style;
       s.left = parseFloat(s.left) + (parseFloat(s.width) - LARGURA) / 2 + 'px';
       s.top = parseFloat(s.top) + (parseFloat(s.height) - ALTURA) / 2 + 'px';
