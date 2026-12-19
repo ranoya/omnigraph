@@ -1085,14 +1085,14 @@ window.opendatttable = function (id, param) {
        
             document.getElementById("datatcmd_" + param.indice).addEventListener('keydown', (event) => {
 
-              // debug
-              console.log("param.indice = " + param.indice);
-
                   let instruc = document.getElementById("datatcmd_" + param.indice).value;
               
-              console.log("instruc = " + instruc);
+                  let getvariab = null;
               
-                  let getvariab = instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i)[1];
+                  if (instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i)[1] != null) {
+                    let getvariab = instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i)[1];
+                        
+                  }
 
                   if (typeof getvariab != 'undefined' && getvariab != null && getvariab != '') {
                     document.getElementById("datatvar_" + param.indice).innerHTML = getvariab + " =";
@@ -1102,7 +1102,7 @@ window.opendatttable = function (id, param) {
                   
                   if (event.key === 'Enter') {
 
-                      let cm = instruc.replace(/(^\s*[a-zA-Z_$][\w$]*\s*)\((\s*([a-zA-Z_$][\w$]*)\s*)(?:,|\))/i,"$1(param.dadosarr,");
+                      let cm = instruc.replace(/(^\s*[a-zA-Z_$][\w$]*\s*)\((\s*([a-zA-Z_$][\w$]*)\s*)(?:,|\))/i,"$1(dados,");
 
                       let dataresult = eval(cm);
 
