@@ -2800,3 +2800,293 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
   };
   window.printconsole = function (n, msg) { conLine(CE.runs[n], 'log', String(msg)); };
 })();
+
+
+
+//
+// -- BLOCO VISUAL: BTWFILTER ------------------------------------------------------------
+//
+// Versão visual da btwfilter() da DataT para o Canvas Infinito: recebe dados tabulares por
+// datain, deixa escolher a coluna e a faixa de valores e envia as linhas da faixa por dataout.
+//
+// Uso:  vbtwfilter()                     -> janela "btwfilter 1", "btwfilter 2"...
+//       vbtwfilter(w, h, x, y, titulo)   -> tamanho/posição como em rundoc(), título próprio
+//
+// O nome tem um "v" (visual) porque a DataT declara btwfilter como const global: se as duas
+// tivessem o mesmo nome, btwfilter() chamaria sempre a da DataT.
+//
+// Entrada:  array de objetos, todos com os mesmos elementos (colunas)
+// Saída:    array com as linhas em que  mínimo <= linha[coluna] <= máximo  (limites inclusos,
+//           como na DataT). Linhas sem número na coluna ficam de fora.
+//           Envia ao receber dados, ao trocar de coluna e a cada mudança da seleção.
+//
+// Na seleção: arrastar o meio move, arrastar as bordas redimensiona, duplo clique seleciona tudo.
+//
+(function () {
+  'use strict';
+
+  var LARGURA = 460, ALTURA = 200; // tamanho inicial, quando nenhum é informado
+  var seq = 0;
+
+  var CSS =
+    '.vbf{position:absolute;inset:0;padding:8px;display:flex;flex-direction:column;gap:8px;overflow:hidden;' +
+      'color:var(--text);font-size:12px;line-height:14px;user-select:none;-webkit-user-select:none}' +
+    '.vbf [hidden]{display:none!important}' +
+    '.vbf-col{flex:none;width:100%;height:26px;padding:0 6px;font:inherit;color:var(--text);background:var(--win-bg);' +
+      'border:1px solid var(--text);border-radius:0}' +
+    '.vbf-msg{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;color:var(--muted)}' +
+    '.vbf-graf{flex:1;min-height:0;display:flex;flex-direction:column;gap:4px}' +
+    '.vbf-faixa{position:relative;flex:1;min-height:16px;touch-action:none}' +
+    '.vbf-faixa>svg{position:absolute;inset:0;width:100%;height:100%;border:1px solid var(--text);display:block}' +
+    '.vbf-sel{position:absolute;top:0;height:100%;background:var(--muted);border:1px solid var(--text);pointer-events:none}' +
+    '.vbf-nums{position:relative;flex:none;height:30px;font-variant-numeric:tabular-nums}' +
+    '.vbf-nums span{position:absolute;white-space:nowrap}' +
+    '.vbf-lo,.vbf-hi{top:0;left:0;font-weight:600}' +
+    '.vbf-min,.vbf-max{top:16px;color:var(--muted)}.vbf-min{left:0}.vbf-max{right:0}';
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  // número de verdade ou texto que é inteiramente um número ("12.5"); senão NaN
+  function num(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : NaN;
+    if (typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\s*$/i.test(v)) return parseFloat(v);
+    return NaN;
+  }
+
+  // colunas da tabela, ou null se as linhas não tiverem todas os mesmos elementos
+  function colunas(d) {
+    if (!Array.isArray(d) || !d.length) return null;
+    var cols = null;
+    for (var i = 0; i < d.length; i++) {
+      var r = d[i];
+      if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+      var k = Object.keys(r);
+      if (!cols) { if (!k.length) return null; cols = k; continue; }
+      if (k.length !== cols.length) return null;
+      for (var j = 0; j < cols.length; j++) if (!Object.prototype.hasOwnProperty.call(r, cols[j])) return null;
+    }
+    return cols;
+  }
+
+  function texto(v) { return String(Number(v.toPrecision(12))); }
+
+  window.appvbtwfilter = function (id) {
+    var el = document.getElementById(id);
+    if (!document.getElementById('vbf-css')) {
+      var s = document.createElement('style');
+      s.id = 'vbf-css'; s.textContent = CSS;
+      document.head.appendChild(s);
+    }
+    el.style.position = 'relative';
+    // linhas de 1px a 45 graus com 3px de intervalo entre elas (período de 4px)
+    el.innerHTML =
+      '<div class="vbf">' +
+        '<select class="vbf-col" aria-label="Coluna" hidden></select>' +
+        '<div class="vbf-msg">No Data</div>' +
+        '<div class="vbf-graf" hidden>' +
+          '<div class="vbf-faixa">' +
+            '<svg aria-hidden="true"><defs><pattern id="' + id + '-pat" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+              '<rect width="1" height="4" style="fill:var(--text)"/></pattern></defs>' +
+              '<rect width="100%" height="100%" fill="url(#' + id + '-pat)"/></svg>' +
+            '<div class="vbf-sel"></div>' +
+          '</div>' +
+          '<div class="vbf-nums"><span class="vbf-lo"></span><span class="vbf-hi"></span><span class="vbf-min"></span><span class="vbf-max"></span></div>' +
+        '</div>' +
+      '</div>';
+    var q = function (c) { return el.querySelector('.vbf-' + c); };
+    var elCol = q('col'), elMsg = q('msg'), elGraf = q('graf'), elFaixa = q('faixa'), elSel = q('sel');
+
+    var dados = [], origemAtual = null, col = null;
+    var nums = null;            // valores numéricos da coluna, um por linha; null = nada a filtrar
+    var min = 0, max = 0, casas = 0;
+    var lo = null, hi = null;   // limites escolhidos; null = acompanha o extremo dos dados
+    var enviou = false;         // se a última saída enviada tinha linhas
+    var arrasto = null, quadro = 0;
+
+    function vlo() { return lo === null ? min : lo; }
+    function vhi() { return hi === null ? max : hi; }
+
+    // ---- saída ----
+    function enviar() {
+      if (quadro) { cancelAnimationFrame(quadro); quadro = 0; }
+      if (!saida) return;
+      if (!nums) { // sem dados válidos: esvazia quem já tinha recebido algo, para não ficar com dado velho
+        if (enviou) { enviou = false; saida.send([]); }
+        return;
+      }
+      var a = vlo(), b = vhi();
+      enviou = true;
+      saida.send(dados.filter(function (r, i) { return nums[i] >= a && nums[i] <= b; }));
+    }
+    // durante o arrasto, no máximo um envio por quadro de tela
+    function agendar() { if (!quadro) quadro = requestAnimationFrame(function () { quadro = 0; enviar(); }); }
+
+    // ---- desenho ----
+    function mensagem(t) {
+      elMsg.textContent = t || '';
+      elMsg.hidden = !t;
+      elGraf.hidden = !!t;
+    }
+    function posicoes() { // bordas da seleção em px, dentro da faixa
+      var W = elFaixa.offsetWidth, amp = max - min;
+      if (!amp) return { W: W, a: 0, b: W };
+      return { W: W, a: clamp((vlo() - min) / amp, 0, 1) * W, b: clamp((vhi() - min) / amp, 0, 1) * W };
+    }
+    function desenhar() {
+      if (!nums) return;
+      var p = posicoes();
+      if (!p.W) return;
+      var larg = Math.max(2, p.b - p.a);
+      elSel.style.left = clamp(p.a, 0, p.W - larg) + 'px';
+      elSel.style.width = larg + 'px';
+      q('min').textContent = texto(min);
+      q('max').textContent = texto(max);
+      var eLo = q('lo'), eHi = q('hi');
+      eLo.textContent = texto(vlo());
+      eHi.textContent = texto(vhi());
+      // cada valor fica sob a sua borda; se os dois se encostarem, afastam-se
+      var wa = eLo.offsetWidth, wb = eHi.offsetWidth, folga = 8;
+      var xa = clamp(p.a - wa / 2, 0, p.W - wa), xb = clamp(p.b - wb / 2, 0, p.W - wb);
+      if (xa + wa + folga > xb) {
+        xa = clamp((xa + wa + xb - folga) / 2 - wa, 0, Math.max(0, p.W - wa - wb - folga));
+        xb = xa + wa + folga;
+      }
+      eLo.style.transform = 'translateX(' + xa + 'px)';
+      eHi.style.transform = 'translateX(' + xb + 'px)';
+    }
+
+    // ---- dados e coluna ----
+    function usarColuna() {
+      var lista = dados.map(function (r) { return num(r[col]); });
+      min = Infinity; max = -Infinity; casas = 0;
+      lista.forEach(function (v) {
+        if (isNaN(v)) return;
+        if (v < min) min = v;
+        if (v > max) max = v;
+        while (casas < 10 && Number(v.toFixed(casas)) !== v) casas++;
+      });
+      nums = min <= max ? lista : null;
+      arrasto = null;
+      mensagem(nums ? '' : 'Wrong Data Format');
+      desenhar();
+      enviar();
+    }
+    function semTabela(msg) {
+      dados = []; nums = null; arrasto = null;
+      elCol.hidden = true;
+      mensagem(msg);
+      enviar();
+    }
+    function receber(d) {
+      if (d === undefined || d === null || (Array.isArray(d) && !d.length)) return semTabela('No Data');
+      var cols = colunas(d);
+      if (!cols) return semTabela('Wrong Data Format');
+      dados = d;
+      // a coluna e a faixa escolhidas continuam valendo se a nova tabela ainda tiver essa coluna
+      if (cols.indexOf(col) === -1) { col = cols[0]; lo = hi = null; }
+      elCol.textContent = '';
+      cols.forEach(function (c) { elCol.add(new Option(c, c)); });
+      elCol.value = col;
+      elCol.hidden = false;
+      usarColuna();
+    }
+    elCol.addEventListener('change', function () { col = elCol.value; lo = hi = null; usarColuna(); });
+
+    // ---- arrastar e redimensionar a seleção ----
+    function pxFaixa(e) { // x do ponteiro em px da faixa, descontando o zoom do canvas
+      var r = elFaixa.getBoundingClientRect();
+      return (e.clientX - r.left) * (elFaixa.offsetWidth / r.width);
+    }
+    function parte(e) { // o que está sob o ponteiro: borda esquerda, borda direita, meio ou nada
+      if (!nums || min === max) return null;
+      var x = pxFaixa(e), p = posicoes();
+      var fora = e.pointerType === 'touch' ? 18 : 8, dentro = Math.min(fora, (p.b - p.a) / 4);
+      if (x < p.a - fora || x > p.b + fora) return null;
+      if (x <= p.a + dentro) return 'lo';
+      if (x >= p.b - dentro) return 'hi';
+      return 'meio';
+    }
+    // arredonda para um passo menor que 1px da faixa e nunca mais fino que os próprios dados
+    function arred(v) {
+      var c = Math.min(casas, -Math.floor(Math.log10((max - min) / elFaixa.offsetWidth)));
+      var f = Math.pow(10, Math.abs(c));
+      v = c < 0 ? Math.round(v / f) * f : Number(v.toFixed(c));
+      return clamp(v, min, max);
+    }
+    function definir(a, b) {
+      a = arred(a); b = arred(b);
+      if (a > b) { var t = a; a = b; b = t; } // uma borda passou da outra
+      a = a <= min ? null : a;
+      b = b >= max ? null : b;
+      if (a === lo && b === hi) return;
+      lo = a; hi = b;
+      desenhar();
+      agendar();
+    }
+    elFaixa.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || arrasto) return;
+      var m = parte(e);
+      if (!m) return;
+      e.preventDefault();
+      elFaixa.setPointerCapture(e.pointerId);
+      arrasto = { id: e.pointerId, m: m, x: pxFaixa(e), a: clamp(vlo(), min, max), b: clamp(vhi(), min, max) };
+    });
+    elFaixa.addEventListener('pointermove', function (e) {
+      if (!arrasto) {
+        var m = parte(e);
+        elFaixa.style.cursor = !m ? '' : m === 'meio' ? 'grab' : 'ew-resize';
+        return;
+      }
+      if (e.pointerId !== arrasto.id) return;
+      var d = (pxFaixa(e) - arrasto.x) / elFaixa.offsetWidth * (max - min);
+      if (arrasto.m === 'lo') definir(clamp(arrasto.a + d, min, max), arrasto.b);
+      else if (arrasto.m === 'hi') definir(arrasto.a, clamp(arrasto.b + d, min, max));
+      else {
+        elFaixa.style.cursor = 'grabbing';
+        d = clamp(d, min - arrasto.a, max - arrasto.b); // a largura não muda ao encostar nos extremos
+        definir(arrasto.a + d, arrasto.b + d);
+      }
+    });
+    function soltar(e) {
+      if (!arrasto || e.pointerId !== arrasto.id) return;
+      arrasto = null;
+      elFaixa.style.cursor = '';
+      if (quadro) enviar();
+    }
+    elFaixa.addEventListener('pointerup', soltar);
+    elFaixa.addEventListener('pointercancel', soltar);
+    elFaixa.addEventListener('dblclick', function () { if (nums) definir(min, max); });
+
+    new ResizeObserver(desenhar).observe(elFaixa);
+
+    // ---- ligações com outras janelas ----
+    var saida = window.dataout(id, 'btwfilter');
+    var entrada = window.datain(id, {
+      data: function (d, origem) { origemAtual = origem.title; receber(d); },
+      disconnect: function (origem) {
+        if (origem.title !== origemAtual) return;
+        // se houver outra janela ligada, passa a usar o dado dela
+        var resto = entrada.all(), t = Object.keys(resto).pop();
+        origemAtual = t === undefined ? null : t;
+        receber(t === undefined ? undefined : resto[t]);
+      }
+    });
+  };
+
+  window.vbtwfilter = function (w, h, x, y, titulo) {
+    if (!titulo) { do { titulo = 'btwfilter ' + (++seq); } while (window.exist && window.exist(titulo)); }
+    var win = window.rundoc(titulo, 'appvbtwfilter', {}, w, h, x, y);
+    // sem tamanho informado nem posição já gravada para este título: abre compacta, no mesmo centro
+    var gravada = null;
+    try { gravada = localStorage.getItem('infcanvas:' + String(titulo).trim().toLowerCase()); } catch (e) {}
+    if ([w, h, x, y].every(function (v) { return v === undefined; }) && !gravada) {
+      var s = win.style;
+      s.left = parseFloat(s.left) + (parseFloat(s.width) - LARGURA) / 2 + 'px';
+      s.top = parseFloat(s.top) + (parseFloat(s.height) - ALTURA) / 2 + 'px';
+      s.width = LARGURA + 'px';
+      s.height = ALTURA + 'px';
+    }
+    win._minH = 140;
+    return win;
+  };
+})();
