@@ -3201,3 +3201,610 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
     return win;
   };
 })();
+
+
+//
+// -- BLOCO VISUAL: EXPORT ---------------------------------------------------------------
+//
+// Versão visual das funções exportcsv() e exportjson() da DataT para o Canvas Infinito: recebe
+// dados por datain, mostra o texto em CSV ou JSON e o baixa como arquivo. Não tem dataout.
+//
+// Uso:  vexport(titulo, formato, nome, w, h, x, y)      (todos opcionais; null = padrão)
+//
+//       titulo      título da janela; sem ele: "export 1", "export 2"...
+//       formato     "csv" (padrão) ou "json"
+//       nome        nome inicial do arquivo; sem ele, o campo abre vazio e o arquivo sai como "data"
+//       w, h, x, y  tamanho e posição, como em run()
+//
+//       Ex.:  vexport("Salvar preços", "json", "precos", 340, 180, 100, 100)
+//
+// Entrada:  array de objetos ou array de arrays (a primeira linha é o cabeçalho)
+// Botões:   Text    abre uma janela com o texto gerado, que acompanha os dados e o formato
+//           Export  baixa o arquivo; a extensão do formato é acrescentada se faltar no nome
+//
+// O ícone </> no cabeçalho abre uma janela com o código equivalente na DataT.
+//
+(function () {
+  'use strict';
+
+  var LARGURA = 340, ALTURA = 180; // tamanho inicial, quando nenhum é informado
+  var seq = 0;
+
+  var CSS =
+    '.vex{position:absolute;inset:0;padding:8px;display:grid;grid-template-columns:minmax(0,1fr) 76px;' +
+      'gap:8px;align-content:start;overflow:hidden;color:var(--text);font-size:12px}' +
+    '.vex>select,.vex>input,.vex>button{width:100%;height:28px;margin:0;padding:0 6px;font:inherit;color:var(--text);' +
+      'background:var(--win-bg);border:1px solid var(--text);border-radius:0}' +
+    '.vex>hr{grid-column:1/-1;width:100%;height:0;margin:5px 0;border:0;border-top:1px solid var(--win-border)}' +
+    '.vex>input::placeholder{color:var(--muted);opacity:1}' +
+    '.vex>button{cursor:pointer}' +
+    '.vex>button:hover:not(:disabled){background:var(--text);color:var(--win-bg)}' +
+    '.vex>button:disabled{opacity:.4;cursor:default}' +
+    '.vex-info{grid-column:1/-1;line-height:16px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    // o botão entra depois do de maximizar no DOM (o canvas procura o primeiro .win-max), mas aparece antes dele
+    '.win-header-btns .vex-abrir{order:-1;display:flex;align-items:center;justify-content:center;padding:0}' +
+    '.vex-texto{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:8px;border:0;outline:none;resize:none;' +
+      'background:transparent;color:var(--text);font:13px/20px "Fira Code","JetBrains Mono",Menlo,Consolas,monospace}';
+
+  function injetarCSS() {
+    if (document.getElementById('vex-css')) return;
+    var s = document.createElement('style');
+    s.id = 'vex-css'; s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+
+  // ---- cópias de exportjson() e exportcsv() da DataT, para o bloco funcionar também sem ela ----
+  var exportjson = function (dados, indentacao = 2) {
+    if (dados.length === 0) return '[]';
+
+    // Array de arrays: a primeira linha vira as chaves dos objetos
+    if (Array.isArray(dados[0])) {
+      const [cabecalho, ...linhas] = dados;
+      const objetos = linhas.map(linha =>
+        Object.fromEntries(cabecalho.map((chave, i) => [chave, linha[i] ?? null]))
+      );
+      return JSON.stringify(objetos, null, indentacao);
+    }
+
+    // Array de objetos (ou de valores simples): conversão direta
+    return JSON.stringify(dados, null, indentacao);
+  };
+
+  var exportcsv = function (dados, separador = ',') {
+    // Escapa um valor conforme a convenção CSV (RFC 4180)
+    const escapar = (valor) => {
+      if (valor === null || valor === undefined) return '';
+      const texto = String(valor);
+      // Se contém separador, aspas ou quebra de linha, envolve em aspas
+      // e duplica as aspas internas
+      if (texto.includes(separador) || texto.includes('"') || /[\r\n]/.test(texto)) {
+        return `"${texto.replace(/"/g, '""')}"`;
+      }
+      return texto;
+    };
+
+    if (dados.length === 0) return '';
+
+    // Caso 1: array de objetos → usa as chaves como cabeçalho
+    if (typeof dados[0] === 'object' && !Array.isArray(dados[0])) {
+      const cabecalho = Object.keys(dados[0]);
+      const linhas = dados.map(obj =>
+        cabecalho.map(chave => escapar(obj[chave])).join(separador)
+      );
+      return [cabecalho.map(escapar).join(separador), ...linhas].join('\n');
+    }
+
+    // Caso 2: array de arrays → cada subarray vira uma linha
+    return dados.map(linha => linha.map(escapar).join(separador)).join('\n');
+  };
+
+  var FORMATOS = {
+    csv: { gerar: exportcsv, tipo: 'text/csv;charset=utf-8', codigo: 'let datastring = exportcsv(arr);' },
+    json: { gerar: exportjson, tipo: 'application/json', codigo: 'let datastring = exportjson(arr);' }
+  };
+
+  // as linhas são todas objetos ou todas arrays?
+  function tabular(d) {
+    if (!Array.isArray(d) || !d.length) return false;
+    var arrays = Array.isArray(d[0]);
+    return d.every(function (r) { return r !== null && typeof r === 'object' && Array.isArray(r) === arrays; });
+  }
+
+  // janela só com um textarea, preenchido pelo bloco que a abriu
+  window.appvexporttexto = function (id, p) {
+    injetarCSS();
+    var el = document.getElementById(id), ta = document.createElement('textarea');
+    el.style.position = 'relative';
+    ta.className = 'vex-texto';
+    ta.readOnly = true;
+    ta.spellcheck = false;
+    ta.wrap = 'off';
+    ta.setAttribute('aria-label', p.tipo);
+    ta.dataset.de = p.de;
+    ta.dataset.tipo = p.tipo;
+    el.appendChild(ta);
+  };
+
+  window.appvexport = function (id, params) {
+    params = params || {};
+    var el = document.getElementById(id), win = el.closest('.win');
+    injetarCSS();
+    el.style.position = 'relative';
+    el.innerHTML =
+      '<div class="vex">' +
+        '<select class="vex-formato" aria-label="Formato"><option value="csv">CSV</option><option value="json">JSON</option></select>' +
+        '<button type="button" class="vex-ver" title="Mostrar o texto gerado">Text</button>' +
+        '<hr>' +
+        '<input type="text" class="vex-nome" aria-label="Nome do arquivo" placeholder="filename" spellcheck="false" autocomplete="off">' +
+        '<button type="button" class="vex-baixar" title="Baixar o arquivo">Export</button>' +
+        '<div class="vex-info" role="status"></div>' +
+      '</div>';
+    var q = function (c) { return el.querySelector('.vex-' + c); };
+    var elFormato = q('formato'), elNome = q('nome'), elInfo = q('info');
+    var pedido = String(params.formato === undefined || params.formato === null ? 'csv' : params.formato).trim().toLowerCase();
+    if (!FORMATOS[pedido]) console.warn('vexport: formato "' + params.formato + '" desconhecido. Use "csv" ou "json".');
+    elFormato.value = FORMATOS[pedido] ? pedido : 'csv';
+    elNome.value = params.nome === undefined || params.nome === null ? '' : String(params.nome);
+
+    var dados = null;         // última tabela válida; null = nada a exportar
+    var origemAtual = null, espera = 0;
+
+    function formato() { return FORMATOS[elFormato.value]; }
+    function situacao(msg) {
+      elInfo.textContent = msg;
+      q('ver').disabled = q('baixar').disabled = !dados;
+    }
+    function gerar() { // null se os dados não puderem ser convertidos (ex.: referências circulares)
+      if (!dados) return null;
+      try { return formato().gerar(dados); }
+      catch (e) {
+        console.warn('vexport: ' + e.message);
+        dados = null;
+        situacao('Wrong Data Format');
+        return null;
+      }
+    }
+
+    // ---- janelas de texto e de código ----
+    function achar(tipo) {
+      return Array.prototype.find.call(document.querySelectorAll('.vex-texto'), function (t) {
+        return t.dataset.de === win.dataset.name && t.dataset.tipo === tipo;
+      });
+    }
+    function atualizarTexto() {
+      clearTimeout(espera); espera = 0;
+      var ta = achar('Texto');
+      if (ta) ta.value = gerar() || '';
+    }
+    // dados chegando em sequência (um filtro sendo arrastado): refaz o texto no máximo a cada 100 ms
+    function agendarTexto() { if (!espera) espera = setTimeout(atualizarTexto, 100); }
+    function atualizarCodigo() {
+      var ta = achar('Código');
+      if (ta) ta.value = formato().codigo;
+    }
+    function abrir(tipo) {
+      var nome = win.dataset.name, titulo = tipo + ' ' + nome;
+      if (!achar(tipo)) {
+        var g = win.classList.contains('maximized') && win._restore ? win._restore : win.style;
+        var x = parseFloat(g.left), y = parseFloat(g.top), w = parseFloat(g.width), h = parseFloat(g.height);
+        if (tipo === 'Código') window.run(titulo, 'appvexporttexto', { de: nome, tipo: tipo }, w, 110, x, y + h + 26); // abaixo
+        else window.run(titulo, 'appvexporttexto', { de: nome, tipo: tipo }, 440, 320, x + w + 56, y);                // à direita
+        if (window.connect) window.connect(nome, titulo);
+      }
+      if (tipo === 'Código') atualizarCodigo(); else atualizarTexto();
+      // traz para a vista se estiver fora da tela, atrás de outra janela ou sob o bloco maximizado
+      var ta = achar(tipo), r = ta.getBoundingClientRect();
+      var topo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (window.center && (topo !== ta || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)) window.center(titulo);
+    }
+
+    var botoes = win.querySelector('.win-header-btns');
+    if (botoes) {
+      var bt = document.createElement('button');
+      bt.className = 'win-max vex-abrir'; // win-max: mesmo estilo dos outros botões, e o cabeçalho não arrasta a partir dele
+      bt.title = 'Mostrar o código: a chamada equivalente na DataT';
+      bt.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4"/></svg>';
+      bt.addEventListener('click', function (e) { e.stopPropagation(); abrir('Código'); });
+      botoes.appendChild(bt);
+    }
+
+    // ---- arquivo ----
+    function nomeArquivo() { // "precos" -> "precos.csv"; "precos.json" com CSV selecionado -> "precos.csv"
+      return (elNome.value.trim().replace(/\.(csv|json)$/i, '') || 'data') + '.' + elFormato.value;
+    }
+    function baixar() {
+      var texto = gerar();
+      if (texto === null) return;
+      var url = URL.createObjectURL(new Blob([texto], { type: formato().tipo }));
+      var a = document.createElement('a');
+      a.href = url; a.download = nomeArquivo(); a.style.display = 'none';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    }
+
+    q('ver').addEventListener('click', function () { abrir('Texto'); });
+    q('baixar').addEventListener('click', baixar);
+    elFormato.addEventListener('change', function () { atualizarTexto(); atualizarCodigo(); });
+
+    // ---- entrada ----
+    function receber(d) {
+      var vazio = d === undefined || d === null || (Array.isArray(d) && !d.length);
+      dados = tabular(d) ? d : null;
+      var n = dados ? dados.length - (Array.isArray(dados[0]) ? 1 : 0) : 0; // sem contar o cabeçalho
+      situacao(dados ? n + (n === 1 ? ' linha' : ' linhas') : vazio ? 'No Data' : 'Wrong Data Format');
+      agendarTexto();
+    }
+    situacao('No Data');
+    var entrada = window.datain(id, {
+      data: function (d, origem) { origemAtual = origem.title; receber(d); },
+      disconnect: function (origem) {
+        if (origem.title !== origemAtual) return;
+        // se houver outra janela ligada, passa a usar o dado dela
+        var resto = entrada.all(), t = Object.keys(resto).pop();
+        origemAtual = t === undefined ? null : t;
+        receber(t === undefined ? undefined : resto[t]);
+      }
+    });
+  };
+
+  window.vexport = function (titulo, formato, nome, w, h, x, y) {
+    var existe = function (t) { return window.exist && window.exist(t); };
+    titulo = titulo === undefined || titulo === null ? '' : String(titulo).trim();
+    if (!titulo) { do { titulo = 'export ' + (++seq); } while (existe(titulo)); }
+    else if (existe(titulo)) { // títulos iguais confundiriam linkdata, connect e as janelas de texto e código
+      var base = titulo, k = 1;
+      do { titulo = base + ' ' + (++k); } while (existe(titulo));
+      console.warn('vexport: já existe uma janela "' + base + '"; a nova se chama "' + titulo + '".');
+    }
+    var pos = [w, h, x, y].map(function (v) { return v === null ? undefined : v; });
+    var semPos = pos.every(function (v) { return v === undefined; });
+    if (!semPos) {
+      if (pos[0] === undefined) pos[0] = LARGURA;
+      if (pos[1] === undefined) pos[1] = ALTURA;
+    }
+    var win = window.run(titulo, 'appvexport', { formato: formato, nome: nome }, pos[0], pos[1], pos[2], pos[3]);
+    // sem tamanho informado nem posição já gravada para este título: abre compacta, no mesmo centro
+    var gravada = null;
+    try { gravada = localStorage.getItem('infcanvas:' + titulo.toLowerCase()); } catch (e) {}
+    if (semPos && !gravada) {
+      var s = win.style;
+      s.left = parseFloat(s.left) + (parseFloat(s.width) - LARGURA) / 2 + 'px';
+      s.top = parseFloat(s.top) + (parseFloat(s.height) - ALTURA) / 2 + 'px';
+      s.width = LARGURA + 'px';
+      s.height = ALTURA + 'px';
+    }
+    win._minW = 220; win._minH = 166;
+    return win;
+  };
+})();
+
+//
+// -- BLOCO VISUAL: SELECT ---------------------------------------------------------------
+//
+// Versão visual de selecte(), selecta() e selectp() da DataT para o Canvas Infinito: recebe dados
+// tabulares por datain, filtra as linhas pelo texto digitado e envia o resultado por dataout.
+//
+// Uso:  vselect(titulo, tipo, filtro, w, h, x, y)      (todos opcionais; null = padrão)
+//
+//       titulo      título da janela; sem ele: "select 1", "select 2"...
+//       tipo        "exclude" (padrão)  selecte(): linhas com TODAS as palavras
+//                   "add"               selecta(): linhas com QUALQUER uma das palavras
+//                   "regex"             selectp(): linhas que casam com a expressão regular
+//       filtro      filtro inicial: palavras separadas por espaço ou, no regex, /padrão/i
+//       w, h, x, y  tamanho e posição, como em run()
+//
+//       Ex.:  vselect("Só mesas", "add", "mesa banco", 340, 180, 100, 100)
+//             vselect(null, "regex", /^cadeira/i)
+//
+// Entrada:  array de objetos. A busca olha todas as colunas.
+// Saída:    array com as linhas selecionadas (todas, se o filtro estiver vazio). Envia ao receber
+//           dados, ao trocar o tipo e quando o filtro muda (na pausa da digitação ou com Enter).
+//
+// Cada palavra é uma expressão regular, como na DataT: "." vale qualquer caractere, e para procurar
+// "c++" escreve-se "c\+\+". Espaços sobrando são descartados, porque a DataT os leria como uma
+// palavra vazia, que casa com tudo. No regex, um padrão sem barras recebe a opção "i", e as opções
+// "g" e "y" são descartadas, porque fariam a busca pular linhas.
+//
+// O ícone </> no cabeçalho abre uma janela com a chamada equivalente na DataT.
+//
+(function () {
+  'use strict';
+
+  var LARGURA = 340, ALTURA = 180; // tamanho inicial, quando nenhum é informado
+  var PAUSA = 200;                 // ms sem digitar antes de aplicar o filtro
+  var seq = 0;
+
+  var CSS =
+    '.vsl{position:absolute;inset:0;padding:8px;display:flex;flex-direction:column;gap:8px;overflow:hidden;color:var(--text);font-size:12px}' +
+    '.vsl>select,.vsl>input{flex:none;width:100%;height:28px;margin:0;padding:0 6px;font:inherit;color:var(--text);' +
+      'background:var(--win-bg);border:1px solid var(--text);border-radius:0}' +
+    '.vsl>hr{flex:none;width:100%;height:0;margin:5px 0;border:0;border-top:1px solid var(--win-border)}' +
+    '.vsl>input::placeholder{color:var(--muted);opacity:1}' +
+    '.vsl-info{flex:none;line-height:16px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    // o botão entra depois do de maximizar no DOM (o canvas procura o primeiro .win-max), mas aparece antes dele
+    '.win-header-btns .vsl-abrir{order:-1;display:flex;align-items:center;justify-content:center;padding:0}' +
+    '.vsl-codigo{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:8px;border:0;outline:none;resize:none;' +
+      'background:transparent;color:var(--text);font:13px/20px "Fira Code","JetBrains Mono",Menlo,Consolas,monospace}';
+
+  function injetarCSS() {
+    if (document.getElementById('vsl-css')) return;
+    var s = document.createElement('style');
+    s.id = 'vsl-css'; s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+
+  // ---- cópias das funções da DataT, para o bloco funcionar também sem ela ----
+  const select = function (arr, fun, arr2) {
+    let newarr = [];
+
+    for (let i = 0; i < arr.length; i++) {
+      fun(newarr, arr[i], arr2);
+    }
+
+    return newarr;
+  };
+
+  const patterncheck = function (n, arr, patt) {
+    let mark = false;
+
+    for (let k = 0; k < Object.keys(arr).length; k++) {
+      if (patt.test(arr[Object.keys(arr)[k]])) {
+        mark = true;
+      }
+    }
+
+    if (mark) {
+      n.push(arr);
+    }
+  };
+
+  const selectp = function (oldarray, patt) {
+    return select(oldarray, patterncheck, patt);
+  };
+
+  const multipatterncheck_add = function (n, arr, patt) {
+    if (patt != "" || typeof patt != "undefined") {
+      let mark = false;
+      let multipatt = patt.split(" ");
+      let regextrans = "";
+
+      for (let m = 0; m < multipatt.length; m++) {
+        for (let k = 0; k < Object.keys(arr).length; k++) {
+          regextrans = new RegExp(multipatt[m], "i");
+          if (regextrans.test(arr[Object.keys(arr)[k]])) {
+            mark = true;
+          }
+        }
+      }
+
+      if (mark) {
+        n.push(arr);
+      }
+    } else {
+      n.push(arr);
+    }
+  };
+
+  const selecta = function (oldarray, str) {
+    return select(oldarray, multipatterncheck_add, str);
+  };
+
+  const multipatterncheck_exclude = function (n, arr, patt) {
+    if (patt != "" || typeof patt != "undefined") {
+      let multipatt = patt.split(" ");
+      let regextrans = "";
+      let allcheck = [];
+      let mark = true;
+
+      for (let i = 0; i < multipatt.length; i++) {
+        allcheck[multipatt[i]] = false;
+      }
+
+      for (let k = 0; k < Object.keys(arr).length; k++) {
+        for (let m = 0; m < multipatt.length; m++) {
+          regextrans = new RegExp(multipatt[m], "i");
+          if (regextrans.test(arr[Object.keys(arr)[k]])) {
+            allcheck[multipatt[m]] = true;
+          }
+        }
+      }
+
+      for (let i = 0; i < multipatt.length; i++) {
+        if (allcheck[multipatt[i]] == false) {
+          mark = false;
+        }
+      }
+
+      if (mark) {
+        n.push(arr);
+      }
+    } else {
+      n.push(arr);
+    }
+  };
+
+  const selecte = function (oldarray, str) {
+    return select(oldarray, multipatterncheck_exclude, str);
+  };
+
+  // preparar(texto) devolve o segundo argumento da função e como ele se escreve em código;
+  // dá erro se houver uma expressão regular inválida
+  function palavras(texto) {
+    var t = texto.trim().replace(/\s+/g, ' ');
+    t.split(' ').forEach(function (p) { new RegExp(p, 'i'); });
+    return { valor: t, codigo: JSON.stringify(t) };
+  }
+  function regex(texto) {
+    var t = texto.trim(), m = /^\/(.+)\/([dgimsuvy]*)$/.exec(t);
+    var r = m ? new RegExp(m[1], m[2].replace(/[gy]/g, '')) : new RegExp(t, 'i');
+    return { valor: r, codigo: String(r) };
+  }
+  var TIPOS = {
+    exclude: { nome: 'selecte', filtrar: selecte, preparar: palavras, dica: 'all of these words' },
+    add: { nome: 'selecta', filtrar: selecta, preparar: palavras, dica: 'any of these words' },
+    regex: { nome: 'selectp', filtrar: selectp, preparar: regex, dica: '/pattern/i' }
+  };
+  function lerTipo(t, filtro) {
+    if (t === undefined || t === null || t === '') return filtro instanceof RegExp ? 'regex' : 'exclude';
+    t = String(t).trim().toLowerCase();
+    for (var k in TIPOS) if (t === k || t === TIPOS[k].nome) return k;
+    console.warn('vselect: tipo "' + t + '" desconhecido. Use "exclude", "add" ou "regex".');
+    return 'exclude';
+  }
+
+  function tabular(d) {
+    return Array.isArray(d) && d.length > 0 &&
+      d.every(function (r) { return r !== null && typeof r === 'object' && !Array.isArray(r); });
+  }
+
+  // janela do código: só um textarea, preenchido pelo bloco que a abriu
+  window.appvselectcodigo = function (id, p) {
+    injetarCSS();
+    var el = document.getElementById(id), ta = document.createElement('textarea');
+    el.style.position = 'relative';
+    ta.className = 'vsl-codigo';
+    ta.readOnly = true;
+    ta.spellcheck = false;
+    ta.setAttribute('aria-label', 'Código');
+    ta.dataset.de = p.de;
+    el.appendChild(ta);
+  };
+
+  window.appvselect = function (id, params) {
+    params = params || {};
+    var el = document.getElementById(id), win = el.closest('.win');
+    injetarCSS();
+    el.style.position = 'relative';
+    el.innerHTML =
+      '<div class="vsl">' +
+        '<select class="vsl-tipo" aria-label="Tipo de seleção"><option value="exclude">Exclude</option><option value="add">Add</option><option value="regex">Regex</option></select>' +
+        '<hr>' +
+        '<input type="text" class="vsl-filtro" aria-label="Filtro" spellcheck="false" autocomplete="off" autocapitalize="off">' +
+        '<div class="vsl-info" role="status"></div>' +
+      '</div>';
+    var q = function (c) { return el.querySelector('.vsl-' + c); };
+    var elTipo = q('tipo'), elFiltro = q('filtro'), elInfo = q('info');
+    elTipo.value = lerTipo(params.tipo, params.filtro);
+    elFiltro.value = params.filtro === undefined || params.filtro === null ? '' : String(params.filtro);
+
+    var dados = null, aviso = 'No Data'; // aviso: o que mostrar quando não há tabela válida
+    var origemAtual = null, espera = 0;
+    var enviou = false;                  // se a última saída enviada tinha linhas
+
+    function tipo() { return TIPOS[elTipo.value]; }
+    function preparar() { try { return tipo().preparar(elFiltro.value); } catch (e) { return null; } }
+
+    // ---- filtrar e enviar ----
+    function enviar(linhas) {
+      if (!saida || (!linhas && !enviou)) return;
+      enviou = !!linhas;
+      saida.send(linhas || []);
+    }
+    function aplicar(dadosNovos) {
+      clearTimeout(espera); espera = 0;
+      elFiltro.placeholder = tipo().dica;
+      atualizarCodigo();
+      var p = preparar();
+      if (!dados) { elInfo.textContent = aviso; return enviar(null); }
+      if (!p) {
+        // filtro ainda incompleto (ex.: um parêntese aberto): mantém o último resultado enquanto se
+        // digita; com dados novos, esvazia, para não deixar adiante linhas dos dados antigos
+        elInfo.textContent = 'Invalid Pattern';
+        if (dadosNovos) enviar(null);
+        return;
+      }
+      var r = tipo().filtrar(dados, p.valor);
+      elInfo.textContent = r.length + ' de ' + dados.length + (dados.length === 1 ? ' linha' : ' linhas');
+      enviar(r);
+    }
+    elTipo.addEventListener('change', function () { aplicar(false); });
+    elFiltro.addEventListener('input', function () {
+      clearTimeout(espera);
+      espera = setTimeout(function () { aplicar(false); }, PAUSA);
+    });
+    elFiltro.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) aplicar(false); });
+
+    // ---- código equivalente ----
+    function acharCodigo() {
+      return Array.prototype.find.call(document.querySelectorAll('.vsl-codigo'), function (t) { return t.dataset.de === win.dataset.name; });
+    }
+    function atualizarCodigo() {
+      var ta = acharCodigo();
+      if (!ta) return;
+      var p = preparar();
+      ta.value = p ? tipo().nome + '(arr, ' + p.codigo + ')' : '// Invalid Pattern';
+    }
+    function abrirCodigo() {
+      var nome = win.dataset.name, titulo = 'Código ' + nome;
+      if (!acharCodigo()) {
+        var g = win.classList.contains('maximized') && win._restore ? win._restore : win.style;
+        var x = parseFloat(g.left), y = parseFloat(g.top), w = parseFloat(g.width), h = parseFloat(g.height);
+        window.run(titulo, 'appvselectcodigo', { de: nome }, w, 110, x, y + h + 26); // logo abaixo do bloco
+        if (window.connect) window.connect(nome, titulo);
+      }
+      atualizarCodigo();
+      // traz para a vista se estiver fora da tela, atrás de outra janela ou sob o bloco maximizado
+      var ta = acharCodigo(), r = ta.getBoundingClientRect();
+      var topo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (window.center && (topo !== ta || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)) window.center(titulo);
+    }
+    var botoes = win.querySelector('.win-header-btns');
+    if (botoes) {
+      var bt = document.createElement('button');
+      bt.className = 'win-max vsl-abrir'; // win-max: mesmo estilo dos outros botões, e o cabeçalho não arrasta a partir dele
+      bt.title = 'Mostrar o código: a chamada equivalente na DataT';
+      bt.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4"/></svg>';
+      bt.addEventListener('click', function (e) { e.stopPropagation(); abrirCodigo(); });
+      botoes.appendChild(bt);
+    }
+
+    // ---- ligações com outras janelas ----
+    function receber(d) {
+      dados = tabular(d) ? d : null;
+      aviso = d === undefined || d === null || (Array.isArray(d) && !d.length) ? 'No Data' : 'Wrong Data Format';
+      aplicar(true);
+    }
+    var saida = window.dataout(id, 'select');
+    var entrada = window.datain(id, {
+      data: function (d, origem) { origemAtual = origem.title; receber(d); },
+      disconnect: function (origem) {
+        if (origem.title !== origemAtual) return;
+        // se houver outra janela ligada, passa a usar o dado dela
+        var resto = entrada.all(), t = Object.keys(resto).pop();
+        origemAtual = t === undefined ? null : t;
+        receber(t === undefined ? undefined : resto[t]);
+      }
+    });
+    aplicar(false);
+  };
+
+  window.vselect = function (titulo, tipo, filtro, w, h, x, y) {
+    var existe = function (t) { return window.exist && window.exist(t); };
+    titulo = titulo === undefined || titulo === null ? '' : String(titulo).trim();
+    if (!titulo) { do { titulo = 'select ' + (++seq); } while (existe(titulo)); }
+    else if (existe(titulo)) { // títulos iguais confundiriam linkdata, connect e a janela do código
+      var base = titulo, k = 1;
+      do { titulo = base + ' ' + (++k); } while (existe(titulo));
+      console.warn('vselect: já existe uma janela "' + base + '"; a nova se chama "' + titulo + '".');
+    }
+    var pos = [w, h, x, y].map(function (v) { return v === null ? undefined : v; });
+    var semPos = pos.every(function (v) { return v === undefined; });
+    if (!semPos) {
+      if (pos[0] === undefined) pos[0] = LARGURA;
+      if (pos[1] === undefined) pos[1] = ALTURA;
+    }
+    var win = window.run(titulo, 'appvselect', { tipo: tipo, filtro: filtro }, pos[0], pos[1], pos[2], pos[3]);
+    // sem tamanho informado nem posição já gravada para este título: abre compacta, no mesmo centro
+    var gravada = null;
+    try { gravada = localStorage.getItem('infcanvas:' + titulo.toLowerCase()); } catch (e) {}
+    if (semPos && !gravada) {
+      var s = win.style;
+      s.left = parseFloat(s.left) + (parseFloat(s.width) - LARGURA) / 2 + 'px';
+      s.top = parseFloat(s.top) + (parseFloat(s.height) - ALTURA) / 2 + 'px';
+      s.width = LARGURA + 'px';
+      s.height = ALTURA + 'px';
+    }
+    win._minW = 180; win._minH = 166;
+    return win;
+  };
+})();
