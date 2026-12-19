@@ -21,6 +21,12 @@ inertia();
 //     $_DATAOUT mudar depois, em código assíncrono.
 //   Ligue por linkdata("Origem", "OmniNotebook") / linkdata("OmniNotebook", "Destino") ou
 //   arrastando da bolinha de saída até a de entrada.
+//
+// Inputs (interfaces dentro das células JS/TS):
+//   let filtrada = Inputs.vbtwfilter(arr, coluna, filtro)
+//     Mostra a interface do vbtwfilter no output da célula e devolve as linhas de `arr` em que
+//     mínimo <= linha[coluna] <= máximo. `coluna` e `filtro` ("> 2000", "2000 >", "1000 > 2000")
+//     são opcionais e só definem o estado inicial. Mexer na interface reexecuta o notebook.
 // =================================================================================================
 (function () {
   "use strict";
@@ -71,6 +77,350 @@ inertia();
       (c.bg ? "body{background:" + c.bg + " !important;}" : "");
   }
 
+  // ---------------------------------------------------------------- Inputs (interfaces nas células)
+  // Esta função NÃO roda no canvas: o código dela é copiado para dentro do notebook (srcdoc) e
+  // executado lá, criando o objeto global Inputs que as células JS/TS podem usar.
+  //
+  //   let filtrada = Inputs.vbtwfilter(arr, coluna, filtro)
+  //
+  // A interface aparece no output da célula, na posição da chamada. A função devolve, na hora, as
+  // linhas da faixa escolhida. Ao mexer na interface, o notebook é reexecutado e a variável passa a
+  // valer a nova seleção (arrastando, a reexecução acontece ao soltar o mouse).
+  function OMNI_INPUTS_RUNTIME() {
+    'use strict';
+
+    var seqWidget = 0;
+    var estados = Object.create(null); // "tipo:idDaCélula:nºDaChamada" → estado da interface
+    var contagem = Object.create(null), ultimaExec = -1;
+
+    // identifica a chamada: a mesma célula pode ter várias interfaces, contadas na ordem de execução
+    function chave(tipo) {
+      var cel = window.__omniActiveCell || null;
+      var exec = window.__omniRunSeq || 0;
+      if (exec !== ultimaExec) { contagem = Object.create(null); ultimaExec = exec; }
+      var cid = cel ? cel.id : 'fora';
+      var n = contagem[cid] = (contagem[cid] || 0) + 1;
+      return { chave: tipo + ':' + cid + ':' + n, celula: cel, n: n };
+    }
+    // põe o elemento vivo no output da célula (o render do notebook o encaixa no lugar certo)
+    function montar(cel, el) { if (cel && Array.isArray(cel.output)) cel.output.push({ __live: el }); }
+    function reexecutar() { if (typeof window.__omniRerun === 'function') window.__omniRerun(); }
+
+    // texto do 1º argumento da n-ésima chamada na célula, para mostrar o código equivalente
+    function argumento(cel, nome, n) {
+      if (!cel || typeof cel.code !== 'string') return 'arr';
+      var re = new RegExp('Inputs\\.' + nome + '\\s*\\(\\s*([^,)]+)', 'g'), m, i = 0;
+      while ((m = re.exec(cel.code))) { if (++i === n) return m[1].trim(); }
+      return 'arr';
+    }
+
+    var CSS =
+      '.vbf{display:flex;flex-direction:column;gap:8px;padding:6px 0;color:var(--theme-text,#242424);' +
+        'font:12px/14px ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;' +
+        'user-select:none;-webkit-user-select:none;max-width:640px}' +
+      '.vbf [hidden]{display:none!important}' +
+      '.vbf-topo{display:flex;gap:6px}' +
+      '.vbf-col{flex:1;min-width:0;height:26px;padding:0 6px;font:inherit;color:var(--theme-text,#242424);' +
+        'background:var(--theme-bg,#fff);border:1px solid var(--theme-text,#242424);border-radius:0}' +
+      '.vbf-cod{flex:none;width:26px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;' +
+        'background:transparent;color:var(--theme-muted,#888);border:1px solid var(--theme-line,#ddd);cursor:pointer}' +
+      '.vbf-cod:hover,.vbf-cod.on{color:var(--theme-text,#242424);border-color:var(--theme-text,#242424)}' +
+      '.vbf-msg{height:76px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;' +
+        'color:var(--theme-muted,#888);border:1px dashed var(--theme-line,#ddd)}' +
+      '.vbf-graf{display:flex;flex-direction:column;gap:4px}' +
+      '.vbf-faixa{position:relative;height:42px;touch-action:none}' +
+      '.vbf-faixa>svg{position:absolute;inset:0;width:100%;height:100%;border:1px solid var(--theme-text,#242424);' +
+        'box-sizing:border-box;display:block}' +
+      '.vbf-sel{position:absolute;top:0;height:100%;box-sizing:border-box;background:var(--theme-muted,#888);' +
+        'border:1px solid var(--theme-text,#242424);pointer-events:none}' +
+      '.vbf-nums{position:relative;height:30px;font-variant-numeric:tabular-nums}' +
+      '.vbf-nums span{position:absolute;white-space:nowrap}' +
+      '.vbf-lo,.vbf-hi{top:0;left:0;font-weight:600}' +
+      '.vbf-min,.vbf-max{top:16px;color:var(--theme-muted,#888)}.vbf-min{left:0}.vbf-max{right:0}' +
+      '.vbf-codigo{margin:0;padding:6px 8px;border-left:2px solid var(--theme-line,#ddd);color:var(--theme-text,#242424);' +
+        'font:12px/18px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;user-select:text;-webkit-user-select:text}';
+
+    function injetarCSS() {
+      if (document.getElementById('vbf-css')) return;
+      var s = document.createElement('style');
+      s.id = 'vbf-css'; s.textContent = CSS;
+      document.head.appendChild(s);
+    }
+
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+    // número de verdade ou texto que é inteiramente um número ("12.5"); senão NaN
+    function num(v) {
+      if (typeof v === 'number') return isFinite(v) ? v : NaN;
+      if (typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\s*$/i.test(v)) return parseFloat(v);
+      return NaN;
+    }
+
+    // colunas da tabela, ou null se as linhas não tiverem todas os mesmos elementos
+    function colunas(d) {
+      if (!Array.isArray(d) || !d.length) return null;
+      var cols = null;
+      for (var i = 0; i < d.length; i++) {
+        var r = d[i];
+        if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+        var k = Object.keys(r);
+        if (!cols) { if (!k.length) return null; cols = k; continue; }
+        if (k.length !== cols.length) return null;
+        for (var j = 0; j < cols.length; j++) if (!Object.prototype.hasOwnProperty.call(r, cols[j])) return null;
+      }
+      return cols;
+    }
+
+    function texto(v) { return String(Number(v.toPrecision(12))); }
+    // número por extenso, sem expoente: a btwfilter original não entende "3e-7"
+    function literal(v) { return v.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }); }
+
+    // lê o filtro com as mesmas expressões regulares da btwfilter original; null = sem limite desse lado
+    function lerFiltro(fi) {
+      var f = { lo: null, hi: null };
+      if (fi === undefined || fi === null || fi === '') return f;
+      fi = String(fi);
+      var n = (fi.match(/\-{0,1}\d{1,20}\.{0,1}\d{0,20}/gi) || []).map(parseFloat);
+      if (/\-{0,1}\d{1,20}\.{0,1}\d{0,20}.{0,2}\>.{0,2}\-{0,1}\d{1,20}\.{0,1}\d{0,20}/i.test(fi)) {
+        f.lo = Math.min(n[0], n[1]); f.hi = Math.max(n[0], n[1]);
+      }
+      else if (/\-{0,1}\d{1,20}\.{0,1}\d{0,20}.{0,2}\>/i.test(fi)) f.lo = n[0];
+      else if (/\>.{0,2}\-{0,1}\d{1,20}\.{0,1}\d{0,20}/i.test(fi)) f.hi = n[0];
+      else console.warn('Inputs.vbtwfilter: não entendi o filtro "' + fi + '". Use "> 2000", "2000 >" ou "1000 > 2000".');
+      return f;
+    }
+
+    // ---- uma interface vbtwfilter (vive entre execuções do notebook) ----
+    function criarVbtwfilter(colInicial, fi) {
+      injetarCSS();
+      var pat = 'vbf-pat-' + (++seqWidget);
+      var el = document.createElement('div');
+      el.className = 'vbf';
+      el.innerHTML =
+        '<div class="vbf-topo" hidden>' +
+          '<select class="vbf-col" aria-label="Coluna"></select>' +
+          '<button type="button" class="vbf-cod" title="Mostrar a chamada equivalente da btwfilter">' +
+            '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" ' +
+            'stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4"/></svg></button>' +
+        '</div>' +
+        '<div class="vbf-msg">No Data</div>' +
+        '<div class="vbf-graf" hidden>' +
+          '<div class="vbf-faixa">' +
+            '<svg aria-hidden="true"><defs><pattern id="' + pat + '" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+              '<rect width="1" height="4" style="fill:var(--theme-text,#242424)"/></pattern></defs>' +
+              '<rect width="100%" height="100%" fill="url(#' + pat + ')"/></svg>' +
+            '<div class="vbf-sel"></div>' +
+          '</div>' +
+          '<div class="vbf-nums"><span class="vbf-lo"></span><span class="vbf-hi"></span><span class="vbf-min"></span><span class="vbf-max"></span></div>' +
+        '</div>' +
+        '<pre class="vbf-codigo" hidden></pre>';
+      var q = function (c) { return el.querySelector('.vbf-' + c); };
+      var elTopo = q('topo'), elCol = q('col'), elBtCod = q('cod'), elMsg = q('msg'), elGraf = q('graf'),
+          elFaixa = q('faixa'), elSel = q('sel'), elCodigo = q('codigo');
+
+      var dados = [], colsAtuais = '';
+      var col = colInicial === undefined || colInicial === null ? null : String(colInicial);
+      var inicial = lerFiltro(fi), primeira = true;
+      var nums = null, min = 0, max = 0, casas = 0;
+      var lo = inicial.lo, hi = inicial.hi;  // null = acompanha o extremo dos dados
+      var arrasto = null, mexeu = false;
+      var nomeArr = 'arr';
+
+      function vlo() { return lo === null ? min : lo; }
+      function vhi() { return hi === null ? max : hi; }
+
+      function mensagem(t) {
+        elMsg.textContent = t || '';
+        elMsg.hidden = !t;
+        elGraf.hidden = !!t;
+      }
+      function posicoes() {
+        var W = elFaixa.offsetWidth, amp = max - min;
+        if (!amp) return { W: W, a: 0, b: W };
+        return { W: W, a: clamp((vlo() - min) / amp, 0, 1) * W, b: clamp((vhi() - min) / amp, 0, 1) * W };
+      }
+      function desenhar() {
+        atualizarCodigo();
+        if (!nums) return;
+        var p = posicoes();
+        if (!p.W) return; // ainda fora da página: redesenha quando for montada
+        var larg = Math.max(2, p.b - p.a);
+        elSel.style.left = clamp(p.a, 0, p.W - larg) + 'px';
+        elSel.style.width = larg + 'px';
+        q('min').textContent = texto(min);
+        q('max').textContent = texto(max);
+        var eLo = q('lo'), eHi = q('hi');
+        eLo.textContent = texto(vlo());
+        eHi.textContent = texto(vhi());
+        var wa = eLo.offsetWidth, wb = eHi.offsetWidth, folga = 8;
+        var xa = clamp(p.a - wa / 2, 0, p.W - wa), xb = clamp(p.b - wb / 2, 0, p.W - wb);
+        if (xa + wa + folga > xb) {
+          xa = clamp((xa + wa + xb - folga) / 2 - wa, 0, Math.max(0, p.W - wa - wb - folga));
+          xb = xa + wa + folga;
+        }
+        eLo.style.transform = 'translateX(' + xa + 'px)';
+        eHi.style.transform = 'translateX(' + xb + 'px)';
+      }
+
+      // ---- código equivalente, na sintaxe da btwfilter original ----
+      function codigo() {
+        if (!nums) return '// ' + elMsg.textContent;
+        var f = lo === null && hi !== null ? '> ' + literal(hi)
+          : lo !== null && hi === null ? literal(lo) + ' >'
+          : literal(vlo()) + ' > ' + literal(vhi());
+        return 'btwfilter(' + nomeArr + ', ' + JSON.stringify(col) + ', ' + JSON.stringify(f) + ')';
+      }
+      function atualizarCodigo() { if (!elCodigo.hidden) elCodigo.textContent = codigo(); }
+      elBtCod.addEventListener('click', function () {
+        elCodigo.hidden = !elCodigo.hidden;
+        elBtCod.classList.toggle('on', !elCodigo.hidden);
+        atualizarCodigo();
+      });
+
+      // ---- dados e coluna ----
+      function usarColuna() {
+        var lista = dados.map(function (r) { return num(r[col]); });
+        min = Infinity; max = -Infinity; casas = 0;
+        lista.forEach(function (v) {
+          if (isNaN(v)) return;
+          if (v < min) min = v;
+          if (v > max) max = v;
+          while (casas < 10 && Number(v.toFixed(casas)) !== v) casas++;
+        });
+        nums = min <= max ? lista : null;
+        mensagem(nums ? '' : 'Wrong Data Format');
+        desenhar();
+      }
+      function semTabela(msg) {
+        dados = []; nums = null; colsAtuais = '';
+        elTopo.hidden = true;
+        mensagem(msg);
+        atualizarCodigo();
+      }
+      function receber(d) {
+        if (arrasto) return; // não troca os dados no meio de um arrasto
+        if (d === undefined || d === null || (Array.isArray(d) && !d.length)) return semTabela('No Data');
+        var cols = colunas(d);
+        if (!cols) return semTabela('Wrong Data Format');
+        dados = d;
+        // a coluna e a faixa escolhidas continuam valendo se a nova tabela ainda tiver essa coluna
+        if (cols.indexOf(col) === -1) {
+          col = cols[0];
+          if (!primeira) lo = hi = null; // na primeira tabela, o filtro inicial continua valendo
+        }
+        primeira = false;
+        var assinatura = JSON.stringify(cols);
+        if (assinatura !== colsAtuais) { // só refaz a lista se as colunas mudaram
+          colsAtuais = assinatura;
+          elCol.textContent = '';
+          cols.forEach(function (c) { elCol.add(new Option(c, c)); });
+        }
+        elCol.value = col;
+        elTopo.hidden = false;
+        usarColuna();
+      }
+      elCol.addEventListener('change', function () { col = elCol.value; lo = hi = null; usarColuna(); reexecutar(); });
+
+      // ---- arrastar e redimensionar a seleção ----
+      function pxFaixa(e) { // x do ponteiro em px da faixa, descontando o zoom do canvas
+        var r = elFaixa.getBoundingClientRect();
+        return (e.clientX - r.left) * (elFaixa.offsetWidth / r.width);
+      }
+      function parte(e) {
+        if (!nums || min === max) return null;
+        var x = pxFaixa(e), p = posicoes();
+        var fora = e.pointerType === 'touch' ? 18 : 8, dentro = Math.min(fora, (p.b - p.a) / 4);
+        if (x < p.a - fora || x > p.b + fora) return null;
+        if (x <= p.a + dentro) return 'lo';
+        if (x >= p.b - dentro) return 'hi';
+        return 'meio';
+      }
+      function arred(v) {
+        var c = Math.min(casas, -Math.floor(Math.log10((max - min) / elFaixa.offsetWidth)));
+        var f = Math.pow(10, Math.abs(c));
+        v = c < 0 ? Math.round(v / f) * f : Number(v.toFixed(c));
+        return clamp(v, min, max);
+      }
+      function definir(a, b) {
+        a = arred(a); b = arred(b);
+        if (a > b) { var t = a; a = b; b = t; }
+        a = a <= min ? null : a;
+        b = b >= max ? null : b;
+        if (a === lo && b === hi) return false;
+        lo = a; hi = b;
+        desenhar();
+        return true;
+      }
+      elFaixa.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0 || arrasto) return;
+        var m = parte(e);
+        if (!m) return;
+        e.preventDefault();
+        elFaixa.setPointerCapture(e.pointerId);
+        mexeu = false;
+        arrasto = { id: e.pointerId, m: m, x: pxFaixa(e), a: clamp(vlo(), min, max), b: clamp(vhi(), min, max) };
+      });
+      elFaixa.addEventListener('pointermove', function (e) {
+        if (!arrasto) {
+          var m = parte(e);
+          elFaixa.style.cursor = !m ? '' : m === 'meio' ? 'grab' : 'ew-resize';
+          return;
+        }
+        if (e.pointerId !== arrasto.id) return;
+        var d = (pxFaixa(e) - arrasto.x) / elFaixa.offsetWidth * (max - min);
+        var mudou;
+        if (arrasto.m === 'lo') mudou = definir(clamp(arrasto.a + d, min, max), arrasto.b);
+        else if (arrasto.m === 'hi') mudou = definir(arrasto.a, clamp(arrasto.b + d, min, max));
+        else {
+          elFaixa.style.cursor = 'grabbing';
+          d = clamp(d, min - arrasto.a, max - arrasto.b);
+          mudou = definir(arrasto.a + d, arrasto.b + d);
+        }
+        if (mudou) mexeu = true;
+      });
+      function soltar(e) {
+        if (!arrasto || e.pointerId !== arrasto.id) return;
+        arrasto = null;
+        elFaixa.style.cursor = '';
+        if (mexeu) { mexeu = false; reexecutar(); } // a variável ganha a nova seleção ao soltar
+      }
+      elFaixa.addEventListener('pointerup', soltar);
+      elFaixa.addEventListener('pointercancel', soltar);
+      elFaixa.addEventListener('dblclick', function () { if (nums && definir(min, max)) reexecutar(); });
+
+      new ResizeObserver(desenhar).observe(elFaixa);
+      el.addEventListener('omni-mounted', desenhar);
+
+      return {
+        el: el,
+        receber: receber,
+        nomear: function (n) { nomeArr = n; },
+        resultado: function () {
+          if (!nums) return [];
+          var a = vlo(), b = vhi();
+          return dados.filter(function (r, i) { return nums[i] >= a && nums[i] <= b; });
+        }
+      };
+    }
+
+    function vbtwfilter(arr, coluna, filtro) {
+      var c = chave('vbtwfilter');
+      // se os argumentos escritos na célula mudarem, a interface recomeça com eles
+      var assinatura = JSON.stringify([coluna == null ? null : String(coluna), filtro == null ? null : String(filtro)]);
+      var st = estados[c.chave];
+      if (!st || st.assinatura !== assinatura) {
+        st = estados[c.chave] = criarVbtwfilter(coluna, filtro);
+        st.assinatura = assinatura;
+      }
+      st.nomear(argumento(c.celula, 'vbtwfilter', c.n));
+      st.receber(arr);
+      montar(c.celula, st.el);
+      return st.resultado();
+    }
+
+    window.Inputs = Object.assign(window.Inputs || {}, { vbtwfilter: vbtwfilter });
+  }
+
   // ---------------------------------------------------------------- montagem do documento
   var notebookSourceCache = null;
 
@@ -108,16 +458,38 @@ inertia();
     // 6. permite reexecutar o notebook quando chega um dado novo, sem roubar o foco do canvas
     s = patchOnce(s, "function focusCell(id) {",
       "function focusCell(id) {\n    if (window.__omniNoFocus) return;");
+    //    (pedidos feitos durante uma execução esperam e rodam uma vez no fim; a rolagem é mantida)
     s = patchOnce(s, "async function executeFromCell(targetId) {",
       "window.__omniRerun = async function(){\n" +
+      "    if (window.__omniRunning) { window.__omniPending = true; return; }\n" +
       "    const first = cells.find(c => c.code.trim() !== \"\");\n" +
       "    if (!first) return;\n" +
-      "    window.__omniNoFocus = true;\n" +
-      "    try { await executeFromCell(first.id); } finally { window.__omniNoFocus = false; }\n" +
+      "    const sx = window.scrollX, sy = window.scrollY;\n" +
+      "    window.__omniRunning = true; window.__omniNoFocus = true;\n" +
+      "    try { await executeFromCell(first.id); }\n" +
+      "    finally { window.__omniNoFocus = false; window.__omniRunning = false; window.scrollTo(sx, sy); }\n" +
+      "    if (window.__omniPending) { window.__omniPending = false; window.__omniRerun(); }\n" +
       "  };\n" +
-      "  async function executeFromCell(targetId) {");
+      "  async function executeFromCell(targetId) {\n" +
+      "    window.__omniRunSeq = (window.__omniRunSeq || 0) + 1;");
 
-    // 7. script de partida: lê a configuração que o canvas deixou no próprio <iframe> e se remove
+    // 7. Inputs: a célula em execução fica visível para o Inputs saber onde pôr a interface,
+    //    e o render passa a aceitar elementos vivos ({__live: elemento}) no output, sem cloná-los
+    s = patchOnce(s, "activeCellId = cell.id;",
+      "activeCellId = cell.id; window.__omniActiveCell = cell;");
+    s = patchOnce(s, "    return cell.output.map(value => {",
+      "    return cell.output.map(value => {\n" +
+      "      if (value && value.__live) return '<div class=\"output-item omni-live\"></div>';");
+    s = patchOnce(s, "      output.innerHTML = renderOutput(cell);",
+      "      output.innerHTML = renderOutput(cell);\n" +
+      "      cell.output.forEach((v, i) => {\n" +
+      "        if (v && v.__live && output.children[i]) {\n" +
+      "          output.children[i].appendChild(v.__live);\n" +
+      "          requestAnimationFrame(() => v.__live.dispatchEvent(new CustomEvent(\"omni-mounted\")));\n" +
+      "        }\n" +
+      "      });");
+
+    // 8. script de partida: lê a configuração que o canvas deixou no próprio <iframe> e se remove
     //    do DOM (para não ir junto quando o notebook for exportado com Ctrl+Shift+S)
     var boot =
       "<script>(function(){\n" +
@@ -137,7 +509,10 @@ inertia();
       "  }\n" +
       "  if (document.currentScript) document.currentScript.remove();\n" +
       "})();<\/script>";
-    s = patchOnce(s, "<head>", "<head>\n" + boot);
+    // 9. o runtime do Inputs fica no documento (não se remove): assim ele também vai junto
+    //    quando o notebook completo é exportado com Ctrl+Shift+S
+    var inputs = "<script>(" + OMNI_INPUTS_RUNTIME.toString() + ")();<\/script>";
+    s = patchOnce(s, "<head>", "<head>\n" + boot + "\n" + inputs);
 
     notebookSourceCache = s;
     return s;
