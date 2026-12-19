@@ -1084,8 +1084,14 @@ window.opendatttable = function (id, param) {
             document.getElementById("datat_" + param.indice).innerHTML = showtable(dados, { color: "var(--text)", backgroundColor: "var(--bg)" });
        
             document.getElementById("datatcmd_" + param.indice).addEventListener('keydown', (event) => {
-        
+
+              // debug
+              console.log("param.indice = " + param.indice);
+
                   let instruc = document.getElementById("datatcmd_" + param.indice).value;
+              
+              console.log("instruc = " + instruc);
+              
                   let getvariab = instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i)[1];
 
                   if (typeof getvariab != 'undefined' && getvariab != null && getvariab != '') {
