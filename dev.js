@@ -977,7 +977,11 @@ window.opendataexplorer = function (id, param) {
   document.getElementById("datatcmd_" + param.indice).addEventListener('keydown', (event) => {
         
         let instruc = document.getElementById("datatcmd_" + param.indice).value;
-    let getvariab = instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i)[1];
+    
+        let getvariab = null;
+        if (instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i) != null) {
+          getvariab = instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i)[1];
+        }
 
         if (typeof getvariab != 'undefined' && getvariab != null && getvariab != '') {
           document.getElementById("datatvar_" + param.indice).innerHTML = getvariab + " =";
