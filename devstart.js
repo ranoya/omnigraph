@@ -960,7 +960,11 @@ window.opendataexplorer = function (id, param) {
   document.getElementById("datatcmd_" + param.indice).addEventListener('keydown', (event) => {
         
         let instruc = document.getElementById("datatcmd_" + param.indice).value;
-    let getvariab = instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i)[1];
+        
+        let getvariab = null;
+        if (instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i) != null) {
+          getvariab = instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i)[1];
+        };
 
         if (typeof getvariab != 'undefined' && getvariab != null && getvariab != '') {
           document.getElementById("datatvar_" + param.indice).innerHTML = getvariab + " =";
@@ -978,6 +982,125 @@ window.opendataexplorer = function (id, param) {
           
         }
       });
+
+}
+
+
+window.datattable = function (ltitulo) {
+  
+    datatwindex++;
+    rundoc("DataT " + datatwindex, "opendatttable", { "indice": datatwindex });
+
+    center("DataT " + datatwindex);
+
+    if (typeof ltitulo != 'undefined' && ltitulo != null && ltitulo != '') {
+      connect("DataT " + datatwindex, ltitulo);
+    }
+  
+}
+
+window.opendatttable = function (id, param) {
+
+  let outputdataexplorer = dataout(id);
+
+  let code = `
+  
+    <style>
+
+          .viz {
+
+            width: 100%;
+            background-color: var(--bg, #FFFFFF);
+            color: var(--text, #000000);
+            font-size: 14px;
+            line-height: 16px;
+            padding: 0;
+            gap: 0px 0px;
+            display: grid;
+            padding-top: 0 !important;
+            padding-bottom: 0;
+            height: calc(100% - 80px);
+            overflow-y: scroll;
+
+          }
+
+          .maketablegridheadings {
+            position: sticky;
+            top: 0;
+            line-height: 30px;
+            align-content: center;
+          }
+
+          .maketableitem {
+            align-content: center;
+          }
+
+          .vars {
+            outline: none;
+            border 0;
+            height: 40px;
+            line-height: 40px;
+            font-size: 16px;
+            width: calc(100%);
+            padding-left: 10px;
+            padding-right: 10px;
+            background-color: var(--grid-dot, #c7c7d1);
+            color: var(--text,  #1c1c22);
+            font-family: monospace; border: 0;
+            font-weight: bolder;
+          }
+    </style>
+
+    <div id="datatvar_${param.indice}" class="vars"></div>
+
+    <div id="datat_${param.indice}" class="viz"></div>
+
+    <input placeholder="Instrução Datat" id="datatcmd_${param.indice}" type='text' style='outline: none; border 0; height: 40px; line-height: 25px; font-size: 16px; width: calc(100%); padding-left: 15px; padding-right: 15px; background-color: var(--grid-dot, #c7c7d1); color: var(--text,  #1c1c22); font-family: monospace; border: 0;' />
+
+  `;
+
+  document.getElementById(id).innerHTML = code;
+  document.getElementById(id).style.backgroundColor = "var(--bg, #FFFFFF)";
+
+   let entrada = datain(id, {
+        data: function(dados, origem){   // chamada a cada dado novo, de qualquer origem
+            // console.log(dados + " / veio de: " + origem.title);
+            // document.getElementById("recebe").innerHTML = dados;
+       
+            outputdataexplorer.send(dados);
+            document.getElementById("datat_" + param.indice).innerHTML = showtable(dados, { color: "var(--text)", backgroundColor: "var(--bg)" });
+       
+            document.getElementById("datatcmd_" + param.indice).addEventListener('keydown', (event) => {
+
+                  let instruc = document.getElementById("datatcmd_" + param.indice).value;
+              
+                  let getvariab = null;
+              
+                  if (instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i) != null) {
+                    getvariab = instruc.match(/^\s*[a-zA-Z_$][\w$]*\s*\(\s*([a-zA-Z_$][\w$]*)\s*(?:,|\))/i)[1];
+                        
+                  }
+
+                  if (typeof getvariab != 'undefined' && getvariab != null && getvariab != '') {
+                    document.getElementById("datatvar_" + param.indice).innerHTML = getvariab + " =";
+                  } else {
+                    document.getElementById("datatvar_" + param.indice).innerHTML = "";
+                  }
+                  
+                  if (event.key === 'Enter') {
+
+                      let cm = instruc.replace(/(^\s*[a-zA-Z_$][\w$]*\s*)\((\s*([a-zA-Z_$][\w$]*)\s*)(?:,|\))/i,"$1(dados,");
+
+                      let dataresult = eval(cm);
+
+                      datatexec(dataresult, "DataT " + param.indice);
+          
+                  }
+            });
+       
+
+        }
+    });
 
 }
 
@@ -2657,4 +2780,405 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
     return null;
   };
   window.printconsole = function (n, msg) { conLine(CE.runs[n], 'log', String(msg)); };
+})();
+
+
+
+//
+// -- BLOCO VISUAL: BTWFILTER ------------------------------------------------------------
+//
+// Versão visual da btwfilter() da DataT para o Canvas Infinito: recebe dados tabulares por
+// datain, deixa escolher a coluna e a faixa de valores e envia as linhas da faixa por dataout.
+//
+// Uso:  vbtwfilter(titulo, col, fi, w, h, x, y)      (todos opcionais; null = padrão)
+//
+//       titulo      título da janela; sem ele: "btwfilter 1", "btwfilter 2"...
+//       col         coluna inicial; se não existir nos dados recebidos, vale a primeira
+//       fi          filtro inicial, na sintaxe da btwfilter da DataT:
+//                   "> 2000" (até 2000) · "2000 >" (a partir de 2000) · "1000 > 2000" (entre os dois)
+//       w, h, x, y  tamanho e posição, como em rundoc()
+//
+//       Ex.:  vbtwfilter("Preços", "preco", "1000 > 2000", 460, 230, 100, 100)
+//
+// col e fi valem para a primeira tabela recebida; depois, vale o que estiver na janela.
+//
+// O nome tem um "v" (visual) porque a DataT declara btwfilter como const global: se as duas
+// tivessem o mesmo nome, btwfilter() chamaria sempre a da DataT.
+//
+// Entrada:  array de objetos, todos com os mesmos elementos (colunas)
+// Saída:    array com as linhas em que  mínimo <= linha[coluna] <= máximo  (limites inclusos,
+//           como na DataT). Linhas sem número na coluna ficam de fora.
+//           Envia ao receber dados, ao trocar de coluna e a cada mudança da seleção.
+//
+// Na seleção: arrastar o meio move, arrastar as bordas redimensiona, duplo clique seleciona tudo.
+//
+// O ícone </> na aba abre uma janela com a chamada equivalente da btwfilter original, por ex.
+// btwfilter(arr, "preco", "1000 > 2000"), que acompanha as mudanças feitas aqui.
+//
+(function () {
+  'use strict';
+
+  var LARGURA = 460, ALTURA = 230; // tamanho inicial, quando nenhum é informado
+  var seq = 0;
+
+  var CSS =
+    '.vbf{position:absolute;inset:0;padding:8px;display:flex;flex-direction:column;gap:8px;overflow:hidden;' +
+      'color:var(--text);font-size:12px;line-height:14px;user-select:none;-webkit-user-select:none}' +
+    '.vbf [hidden]{display:none!important}' +
+    '.vbf-col{flex:none;width:100%;height:26px;padding:0 6px;font:inherit;color:var(--text);background:var(--win-bg);' +
+      'border:1px solid var(--text);border-radius:0}' +
+    '.vbf-msg{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;font-size:14px;color:var(--muted)}' +
+    '.vbf-graf{flex:1;min-height:0;display:flex;flex-direction:column;gap:4px}' +
+    '.vbf-faixa{position:relative;flex:1;min-height:16px;touch-action:none}' +
+    '.vbf-faixa>svg{position:absolute;inset:0;width:100%;height:100%;border:1px solid var(--text);display:block}' +
+    '.vbf-sel{position:absolute;top:0;height:100%;background:var(--muted);border:1px solid var(--text);pointer-events:none}' +
+    '.vbf-nums{position:relative;flex:none;height:30px;font-variant-numeric:tabular-nums}' +
+    '.vbf-nums span{position:absolute;white-space:nowrap}' +
+    '.vbf-lo,.vbf-hi{top:0;left:0;font-weight:600}' +
+    '.vbf-min,.vbf-max{top:16px;color:var(--muted)}.vbf-min{left:0}.vbf-max{right:0}' +
+    '.doc-tab .vbf-abrir{display:flex;align-items:center;justify-content:center;padding:0}' +
+    '.vbf-codigo{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:8px;border:0;outline:none;resize:none;' +
+      'background:transparent;color:var(--text);font:13px/20px "Fira Code","JetBrains Mono",Menlo,Consolas,monospace}';
+
+  function injetarCSS() {
+    if (document.getElementById('vbf-css')) return;
+    var s = document.createElement('style');
+    s.id = 'vbf-css'; s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  // número de verdade ou texto que é inteiramente um número ("12.5"); senão NaN
+  function num(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : NaN;
+    if (typeof v === 'string' && /^\s*[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\s*$/i.test(v)) return parseFloat(v);
+    return NaN;
+  }
+
+  // colunas da tabela, ou null se as linhas não tiverem todas os mesmos elementos
+  function colunas(d) {
+    if (!Array.isArray(d) || !d.length) return null;
+    var cols = null;
+    for (var i = 0; i < d.length; i++) {
+      var r = d[i];
+      if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+      var k = Object.keys(r);
+      if (!cols) { if (!k.length) return null; cols = k; continue; }
+      if (k.length !== cols.length) return null;
+      for (var j = 0; j < cols.length; j++) if (!Object.prototype.hasOwnProperty.call(r, cols[j])) return null;
+    }
+    return cols;
+  }
+
+  function texto(v) { return String(Number(v.toPrecision(12))); }
+
+  // número por extenso, sem expoente: a btwfilter original não entende "3e-7"
+  function literal(v) { return v.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 }); }
+
+  // lê o filtro com as mesmas expressões regulares da btwfilter original; null = sem limite desse lado
+  function lerFiltro(fi) {
+    var f = { lo: null, hi: null };
+    if (fi === undefined || fi === null || fi === '') return f;
+    fi = String(fi);
+    var n = (fi.match(/\-{0,1}\d{1,20}\.{0,1}\d{0,20}/gi) || []).map(parseFloat);
+    if (/\-{0,1}\d{1,20}\.{0,1}\d{0,20}.{0,2}\>.{0,2}\-{0,1}\d{1,20}\.{0,1}\d{0,20}/i.test(fi)) {
+      f.lo = Math.min(n[0], n[1]); f.hi = Math.max(n[0], n[1]);
+    }
+    else if (/\-{0,1}\d{1,20}\.{0,1}\d{0,20}.{0,2}\>/i.test(fi)) f.lo = n[0];
+    else if (/\>.{0,2}\-{0,1}\d{1,20}\.{0,1}\d{0,20}/i.test(fi)) f.hi = n[0];
+    else console.warn('vbtwfilter: não entendi o filtro "' + fi + '". Use "> 2000", "2000 >" ou "1000 > 2000".');
+    return f;
+  }
+
+  // janela do código: só um textarea, preenchido pelo bloco que a abriu
+  window.appvbtwfiltercodigo = function (id, p) {
+    injetarCSS();
+    var el = document.getElementById(id), ta = document.createElement('textarea');
+    el.style.position = 'relative';
+    ta.className = 'vbf-codigo';
+    ta.readOnly = true;
+    ta.spellcheck = false;
+    ta.setAttribute('aria-label', 'Código da btwfilter');
+    ta.dataset.de = p.de;
+    el.appendChild(ta);
+  };
+
+  window.appvbtwfilter = function (id, params) {
+    params = params || {};
+    var el = document.getElementById(id);
+    var win = el.closest('.win');
+    injetarCSS();
+    el.style.position = 'relative';
+    // linhas de 1px a 45 graus com 3px de intervalo entre elas (período de 4px)
+    el.innerHTML =
+      '<div class="vbf">' +
+        '<select class="vbf-col" aria-label="Coluna" hidden></select>' +
+        '<div class="vbf-msg">No Data</div>' +
+        '<div class="vbf-graf" hidden>' +
+          '<div class="vbf-faixa">' +
+            '<svg aria-hidden="true"><defs><pattern id="' + id + '-pat" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+              '<rect width="1" height="4" style="fill:var(--text)"/></pattern></defs>' +
+              '<rect width="100%" height="100%" fill="url(#' + id + '-pat)"/></svg>' +
+            '<div class="vbf-sel"></div>' +
+          '</div>' +
+          '<div class="vbf-nums"><span class="vbf-lo"></span><span class="vbf-hi"></span><span class="vbf-min"></span><span class="vbf-max"></span></div>' +
+        '</div>' +
+      '</div>';
+    var q = function (c) { return el.querySelector('.vbf-' + c); };
+    var elCol = q('col'), elMsg = q('msg'), elGraf = q('graf'), elFaixa = q('faixa'), elSel = q('sel');
+
+    var dados = [], origemAtual = null;
+    var col = params.col === undefined || params.col === null ? null : String(params.col);
+    var inicial = lerFiltro(params.fi), primeira = true;
+    var nums = null;            // valores numéricos da coluna, um por linha; null = nada a filtrar
+    var min = 0, max = 0, casas = 0;
+    var lo = inicial.lo, hi = inicial.hi;   // limites escolhidos; null = acompanha o extremo dos dados
+    var enviou = false;         // se a última saída enviada tinha linhas
+    var arrasto = null, quadro = 0;
+
+    function vlo() { return lo === null ? min : lo; }
+    function vhi() { return hi === null ? max : hi; }
+
+    // ---- saída ----
+    function enviar() {
+      if (quadro) { cancelAnimationFrame(quadro); quadro = 0; }
+      if (!saida) return;
+      if (!nums) { // sem dados válidos: esvazia quem já tinha recebido algo, para não ficar com dado velho
+        if (enviou) { enviou = false; saida.send([]); }
+        return;
+      }
+      var a = vlo(), b = vhi();
+      enviou = true;
+      saida.send(dados.filter(function (r, i) { return nums[i] >= a && nums[i] <= b; }));
+    }
+    // durante o arrasto, no máximo um envio por quadro de tela
+    function agendar() { if (!quadro) quadro = requestAnimationFrame(function () { quadro = 0; enviar(); }); }
+
+    // ---- desenho ----
+    function mensagem(t) {
+      elMsg.textContent = t || '';
+      elMsg.hidden = !t;
+      elGraf.hidden = !!t;
+    }
+    function posicoes() { // bordas da seleção em px, dentro da faixa
+      var W = elFaixa.offsetWidth, amp = max - min;
+      if (!amp) return { W: W, a: 0, b: W };
+      return { W: W, a: clamp((vlo() - min) / amp, 0, 1) * W, b: clamp((vhi() - min) / amp, 0, 1) * W };
+    }
+    function desenhar() {
+      if (!nums) return;
+      var p = posicoes();
+      if (!p.W) return;
+      var larg = Math.max(2, p.b - p.a);
+      elSel.style.left = clamp(p.a, 0, p.W - larg) + 'px';
+      elSel.style.width = larg + 'px';
+      q('min').textContent = texto(min);
+      q('max').textContent = texto(max);
+      var eLo = q('lo'), eHi = q('hi');
+      eLo.textContent = texto(vlo());
+      eHi.textContent = texto(vhi());
+      // cada valor fica sob a sua borda; se os dois se encostarem, afastam-se
+      var wa = eLo.offsetWidth, wb = eHi.offsetWidth, folga = 8;
+      var xa = clamp(p.a - wa / 2, 0, p.W - wa), xb = clamp(p.b - wb / 2, 0, p.W - wb);
+      if (xa + wa + folga > xb) {
+        xa = clamp((xa + wa + xb - folga) / 2 - wa, 0, Math.max(0, p.W - wa - wb - folga));
+        xb = xa + wa + folga;
+      }
+      eLo.style.transform = 'translateX(' + xa + 'px)';
+      eHi.style.transform = 'translateX(' + xb + 'px)';
+    }
+
+    // ---- código equivalente, na sintaxe da btwfilter original ----
+    var elCodigo = null;
+    function codigo() {
+      if (!nums) return '// ' + elMsg.textContent;
+      var fi = lo === null && hi !== null ? '> ' + literal(hi)
+        : lo !== null && hi === null ? literal(lo) + ' >'
+        : literal(vlo()) + ' > ' + literal(vhi());
+      return 'btwfilter(arr, ' + JSON.stringify(col) + ', ' + JSON.stringify(fi) + ')';
+    }
+    function atualizarCodigo() { if (elCodigo && elCodigo.isConnected) elCodigo.value = codigo(); }
+    function abrirCodigo() {
+      var nome = win.dataset.name, titulo = 'Código ' + nome;
+      var achar = function () {
+        return Array.prototype.find.call(document.querySelectorAll('.vbf-codigo'), function (t) { return t.dataset.de === nome; });
+      };
+      var maximizada = win.classList.contains('maximized');
+      elCodigo = achar();
+      var jaAberta = !!elCodigo;
+      if (!jaAberta) {
+        var g = maximizada && win._restore ? win._restore : win.style;
+        var x = parseFloat(g.left), y = parseFloat(g.top), w = parseFloat(g.width), h = parseFloat(g.height);
+        window.run(titulo, 'appvbtwfiltercodigo', { de: nome }, w, 110, x, y + h + 26); // logo abaixo do bloco
+        elCodigo = achar();
+        if (window.connect) window.connect(nome, titulo);
+      }
+      atualizarCodigo();
+      if ((jaAberta || maximizada) && window.center) window.center(titulo);
+    }
+    var aba = win.querySelector('.doc-tab');
+    if (aba) {
+      var bt = document.createElement('button');
+      bt.className = 'win-max vbf-abrir'; // win-max: mesmo estilo dos outros botões, e a aba não arrasta a partir dele
+      bt.title = 'Mostrar o código: a chamada da btwfilter com os parâmetros atuais';
+      bt.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4"/></svg>';
+      bt.addEventListener('click', function (e) { e.stopPropagation(); abrirCodigo(); });
+      aba.appendChild(bt);
+    }
+
+    // ---- dados e coluna ----
+    function usarColuna() {
+      var lista = dados.map(function (r) { return num(r[col]); });
+      min = Infinity; max = -Infinity; casas = 0;
+      lista.forEach(function (v) {
+        if (isNaN(v)) return;
+        if (v < min) min = v;
+        if (v > max) max = v;
+        while (casas < 10 && Number(v.toFixed(casas)) !== v) casas++;
+      });
+      nums = min <= max ? lista : null;
+      arrasto = null;
+      mensagem(nums ? '' : 'Wrong Data Format');
+      desenhar();
+      atualizarCodigo();
+      enviar();
+    }
+    function semTabela(msg) {
+      dados = []; nums = null; arrasto = null;
+      elCol.hidden = true;
+      mensagem(msg);
+      atualizarCodigo();
+      enviar();
+    }
+    function receber(d) {
+      if (d === undefined || d === null || (Array.isArray(d) && !d.length)) return semTabela('No Data');
+      var cols = colunas(d);
+      if (!cols) return semTabela('Wrong Data Format');
+      dados = d;
+      // a coluna e a faixa escolhidas continuam valendo se a nova tabela ainda tiver essa coluna
+      if (cols.indexOf(col) === -1) {
+        col = cols[0];
+        if (!primeira) lo = hi = null; // na primeira tabela, o filtro inicial (fi) continua valendo
+      }
+      primeira = false;
+      elCol.textContent = '';
+      cols.forEach(function (c) { elCol.add(new Option(c, c)); });
+      elCol.value = col;
+      elCol.hidden = false;
+      usarColuna();
+    }
+    elCol.addEventListener('change', function () { col = elCol.value; lo = hi = null; usarColuna(); });
+
+    // ---- arrastar e redimensionar a seleção ----
+    function pxFaixa(e) { // x do ponteiro em px da faixa, descontando o zoom do canvas
+      var r = elFaixa.getBoundingClientRect();
+      return (e.clientX - r.left) * (elFaixa.offsetWidth / r.width);
+    }
+    function parte(e) { // o que está sob o ponteiro: borda esquerda, borda direita, meio ou nada
+      if (!nums || min === max) return null;
+      var x = pxFaixa(e), p = posicoes();
+      var fora = e.pointerType === 'touch' ? 18 : 8, dentro = Math.min(fora, (p.b - p.a) / 4);
+      if (x < p.a - fora || x > p.b + fora) return null;
+      if (x <= p.a + dentro) return 'lo';
+      if (x >= p.b - dentro) return 'hi';
+      return 'meio';
+    }
+    // arredonda para um passo menor que 1px da faixa e nunca mais fino que os próprios dados
+    function arred(v) {
+      var c = Math.min(casas, -Math.floor(Math.log10((max - min) / elFaixa.offsetWidth)));
+      var f = Math.pow(10, Math.abs(c));
+      v = c < 0 ? Math.round(v / f) * f : Number(v.toFixed(c));
+      return clamp(v, min, max);
+    }
+    function definir(a, b) {
+      a = arred(a); b = arred(b);
+      if (a > b) { var t = a; a = b; b = t; } // uma borda passou da outra
+      a = a <= min ? null : a;
+      b = b >= max ? null : b;
+      if (a === lo && b === hi) return;
+      lo = a; hi = b;
+      desenhar();
+      atualizarCodigo();
+      agendar();
+    }
+    elFaixa.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || arrasto) return;
+      var m = parte(e);
+      if (!m) return;
+      e.preventDefault();
+      elFaixa.setPointerCapture(e.pointerId);
+      arrasto = { id: e.pointerId, m: m, x: pxFaixa(e), a: clamp(vlo(), min, max), b: clamp(vhi(), min, max) };
+    });
+    elFaixa.addEventListener('pointermove', function (e) {
+      if (!arrasto) {
+        var m = parte(e);
+        elFaixa.style.cursor = !m ? '' : m === 'meio' ? 'grab' : 'ew-resize';
+        return;
+      }
+      if (e.pointerId !== arrasto.id) return;
+      var d = (pxFaixa(e) - arrasto.x) / elFaixa.offsetWidth * (max - min);
+      if (arrasto.m === 'lo') definir(clamp(arrasto.a + d, min, max), arrasto.b);
+      else if (arrasto.m === 'hi') definir(arrasto.a, clamp(arrasto.b + d, min, max));
+      else {
+        elFaixa.style.cursor = 'grabbing';
+        d = clamp(d, min - arrasto.a, max - arrasto.b); // a largura não muda ao encostar nos extremos
+        definir(arrasto.a + d, arrasto.b + d);
+      }
+    });
+    function soltar(e) {
+      if (!arrasto || e.pointerId !== arrasto.id) return;
+      arrasto = null;
+      elFaixa.style.cursor = '';
+      if (quadro) enviar();
+    }
+    elFaixa.addEventListener('pointerup', soltar);
+    elFaixa.addEventListener('pointercancel', soltar);
+    elFaixa.addEventListener('dblclick', function () { if (nums) definir(min, max); });
+
+    new ResizeObserver(desenhar).observe(elFaixa);
+
+    // ---- ligações com outras janelas ----
+    var saida = window.dataout(id, 'btwfilter');
+    var entrada = window.datain(id, {
+      data: function (d, origem) { origemAtual = origem.title; receber(d); },
+      disconnect: function (origem) {
+        if (origem.title !== origemAtual) return;
+        // se houver outra janela ligada, passa a usar o dado dela
+        var resto = entrada.all(), t = Object.keys(resto).pop();
+        origemAtual = t === undefined ? null : t;
+        receber(t === undefined ? undefined : resto[t]);
+      }
+    });
+  };
+
+  window.vbtwfilter = function (titulo, col, fi, w, h, x, y) {
+    var existe = function (t) { return window.exist && window.exist(t); };
+    titulo = titulo === undefined || titulo === null ? '' : String(titulo).trim();
+    if (!titulo) { do { titulo = 'btwfilter ' + (++seq); } while (existe(titulo)); }
+    else if (existe(titulo)) { // títulos iguais confundiriam linkdata, connect e a janela do código
+      var base = titulo, k = 1;
+      do { titulo = base + ' ' + (++k); } while (existe(titulo));
+      console.warn('vbtwfilter: já existe uma janela "' + base + '"; a nova se chama "' + titulo + '".');
+    }
+    var pos = [w, h, x, y].map(function (v) { return v === null ? undefined : v; });
+    var semPos = pos.every(function (v) { return v === undefined; });
+    if (!semPos) {
+      if (pos[0] === undefined) pos[0] = LARGURA;
+      if (pos[1] === undefined) pos[1] = ALTURA;
+    }
+    var win = window.rundoc(titulo, 'appvbtwfilter', { col: col, fi: fi }, pos[0], pos[1], pos[2], pos[3]);
+    // sem tamanho informado nem posição já gravada para este título: abre compacta, no mesmo centro
+    var gravada = null;
+    try { gravada = localStorage.getItem('infcanvas:' + titulo.toLowerCase()); } catch (e) {}
+    if (semPos && !gravada) {
+      var s = win.style;
+      s.left = parseFloat(s.left) + (parseFloat(s.width) - LARGURA) / 2 + 'px';
+      s.top = parseFloat(s.top) + (parseFloat(s.height) - ALTURA) / 2 + 'px';
+      s.width = LARGURA + 'px';
+      s.height = ALTURA + 'px';
+    }
+    win._minH = 140;
+    return win;
+  };
 })();
