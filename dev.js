@@ -3029,7 +3029,7 @@ https://omnicode.vercel.app/clr?theme=gruvbox&bgcolor=${getcssv("--bg")}&gutcolo
       if (!jaAberta) {
         var g = maximizada && win._restore ? win._restore : win.style;
         var x = parseFloat(g.left), y = parseFloat(g.top), w = parseFloat(g.width), h = parseFloat(g.height);
-        window.rundoc(titulo, 'appvbtwfiltercodigo', { de: nome }, w, 110, x, y + h + 26); // logo abaixo do bloco
+        window.run(titulo, 'appvbtwfiltercodigo', { de: nome }, w, 110, x, y + h + 26); // logo abaixo do bloco
         elCodigo = achar();
         if (window.connect) window.connect(nome, titulo);
       }
