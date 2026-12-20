@@ -1345,7 +1345,13 @@ window.openshowtable = function (id, param) {
 
 
 
+window.refp5js = function () {
+    if (!exist("Referência P5")) {
+        newidoc("https://p5js.org/reference/", "Referência P5", 1530, 960);
+    }
 
+    center("Referência P5");
+}
 
 
 
