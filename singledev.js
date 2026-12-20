@@ -898,10 +898,48 @@ window.datatgsdata = function (url, ltitulo) {
   
 }
 
+
+window.dataset = function (url, ltitulo) {
+
+  let u = "https://docs.google.com/spreadsheets/d/1FbY8hPtM8IxEJ26ybMZHpMrHdk-LEm1yuYPiFVwF94U/edit?gid=0#gid=0";
+  if (typeof url != 'undefined' && url != null && url != '') {
+    u = url;
+  }
+  
+
+  gsdata(u, function (dados) {
+
+    datatwindex++;
+    rundoc("DataT " + datatwindex, "opensqlexplorer", { "dadosarr": dados, "indice": datatwindex });
+
+    center("DataT " + datatwindex);
+
+    if (typeof ltitulo != 'undefined' && ltitulo != null && ltitulo != '') {
+      connect("DataT " + datatwindex, ltitulo);
+    }
+    
+
+  });
+  
+}
+
 window.datatexec = function (dados, ltitulo) {
   
     datatwindex++;
     rundoc("DataT " + datatwindex, "opendataexplorer", { "dadosarr": dados, "indice": datatwindex });
+
+    center("DataT " + datatwindex);
+
+    if (typeof ltitulo != 'undefined' && ltitulo != null && ltitulo != '') {
+      connect("DataT " + datatwindex, ltitulo);
+    }
+  
+}
+
+window.datatqueryexec = function (dados, ltitulo) {
+  
+    datatwindex++;
+    rundoc("DataT " + datatwindex, "opensqlexplorer", { "dadosarr": dados, "indice": datatwindex });
 
     center("DataT " + datatwindex);
 
@@ -1004,7 +1042,6 @@ window.opendataexplorer = function (id, param) {
       });
 
 }
-
 
 window.datattable = function (ltitulo) {
   
@@ -1124,43 +1161,36 @@ window.opendatttable = function (id, param) {
 
 }
 
-let datasubquery = [];
+window.sqlshowtable = function (ltitulo) {
+  
+    datatwindex++;
+    rundoc("DataT " + datatwindex, "openshowtable", { "indice": datatwindex });
 
-window.openquery = function (elem_id, extras) {
+    center("DataT " + datatwindex);
 
-  let outputquery = dataout(elem_id);
+    if (typeof ltitulo != 'undefined' && ltitulo != null && ltitulo != '') {
+      connect("DataT " + datatwindex, ltitulo);
+    }
+  
+}
 
-  let googlesheet = extras.sheet;
-  let select = extras.query;
-  let indice = extras.indice;
 
-  if (typeof extras.sheet != 'undefined' && extras.sheet != null && extras.sheet != '') {
+window.opensqlexplorer = function (id, param) {
 
-      gsdata(googlesheet, function (dados) {
-      
-      let arr = sqlquery(dados, select);
-      datasubquery[elem_id] = arr;
+  let outputdataexplorer = dataout(id);
 
-      let colunas = Object.keys(arr[0]);
+  let code = `
+  
+    <style>
 
-      let constroigrid = `grid-template-columns: [init]`;
-      for (let i = 0; i < colunas.length; i++) {
-        constroigrid += ` 1fr`;
-      }
-      constroigrid += ` [fim];`
-
-      let constroihtml = `
-      
-      <style>
-
-          .tabelasql {
+          .vizshowtable {
 
             width: 100%;
             background-color: var(--bg, #FFFFFF);
             color: var(--text, #000000);
             font-size: 14px;
             line-height: 16px;
-            padding: 15px;
+            padding: 0;
             gap: 0px 0px;
             display: grid;
             padding-top: 0 !important;
@@ -1170,122 +1200,76 @@ window.openquery = function (elem_id, extras) {
 
           }
 
-          .tabelaover {
-            background-color: var(--bg, #FFFFFF);
+          .maketablegridheadings {
             position: sticky;
-            grid-column: init/fim;
-            padding: 0 !important;
-            height: 17px !important;
-            top: -1px;
+            top: 0;
+            line-height: 30px;
+            align-content: center;
           }
 
-          .tabelasql div {
-          
-            padding-left: 7px;
-            padding-right: 12px;
-            text-align: left;
-            padding-top: 10px;
-            padding-bottom: 10px;
-
-              
+          .maketableitem {
+            align-content: center;
           }
 
-          .tabelasepara {
-            padding: 0 !important;
-            height: 1px !important;
-            background-color: var(--text, #000000);
-            grid-column: init/fim;
-          }
-
-          .tablehead {
-
-            position: sticky;
-            top: 15px;
+          .vars {
+            outline: none;
+            border 0;
+            height: 40px;
+            line-height: 40px;
+            font-size: 16px;
+            width: calc(100%);
+            padding-left: 10px;
+            padding-right: 10px;
             background-color: var(--grid-dot, #c7c7d1);
-            font-family: monospace;
-          
+            color: var(--text,  #1c1c22);
+            font-family: monospace; border: 0;
+            font-weight: bolder;
           }
+    </style>
 
-          .separahead {
+    <div id="datat_${param.indice}" class="vizshowtable"></div>
 
-            position: sticky;
-            top: 51px;
+    <input placeholder="SQL Query" id="datatcmd_${param.indice}" type='text' style='outline: none; border 0; height: 40px; line-height: 25px; font-size: 16px; width: calc(100%); padding-left: 15px; padding-right: 15px; background-color: var(--grid-dot, #c7c7d1); color: var(--text,  #1c1c22); font-family: monospace; border: 0;' />
 
-          }
+  `;
 
-      </style>
-
-      <div class="tabelasql" style="${constroigrid}"><div class='tabelaover'></div>
-      
-      `;
-
-
-      for (let key in arr[0]) {
-
-        constroihtml += `<div class='tablehead'><b>${key}</b></div>`;
-
-      }
-
-      constroihtml += `<div class="tabelasepara separahead"></div>`;
-
-      for (let i = 0; i < arr.length; i++) {
-
-        for (let datakey in arr[0]) {
-
-          constroihtml += `<div>${arr[i][datakey]}</div>`;
-
-        }
-
-        constroihtml += `<div class="tabelasepara"></div>`;
-
-        }
+      outputdataexplorer.send(param.dadosarr);
+      document.getElementById(id).innerHTML = code;
+      document.getElementById(id).style.backgroundColor = "var(--bg, #FFFFFF)";
+      document.getElementById("datat_" + param.indice).innerHTML = showtable(param.dadosarr, { color: "var(--text)", backgroundColor: "var(--bg)" });
+                              
+  
+  document.getElementById("datatcmd_" + param.indice).addEventListener('keydown', (event) => {
         
-      outputquery.send(arr);
+        let instruc = document.getElementById("datatcmd_" + param.indice).value.replaceAll("\"","'");
 
-      constroihtml += `</div>
-                      <input placeholder="SQL Query" id="subqueryrunner_${elem_id}" type='text' style='outline: none; border 0; height: 40px; line-height: 25px; font-size: 16px; width: calc(100%); padding-left: 15px; padding-right: 15px; background-color: var(--grid-dot, #c7c7d1); color: var(--text,  #1c1c22); font-family: monospace; border: 0;' />
-                      `;
-
-      document.getElementById(elem_id).innerHTML = constroihtml;
-      document.getElementById(elem_id).style.backgroundColor = "var(--bg, #FFFFFF)";
-
-      document.getElementById("subqueryrunner_" + elem_id).addEventListener('keydown', (event) => {
         if (event.key === 'Enter') {
-          
-          // AQUI
-          internalsql(elem_id, document.getElementById("subqueryrunner_" + elem_id).value, "Query " + indice);
 
+          let dataresult = eval(`sqlquery(param.dadosarr, \"${instruc}\")`);
+
+          datatqueryexec(dataresult, "DataT " + param.indice);
+          
         }
       });
 
-    });
-     
-  } else {
+}
 
+window.openshowtable = function (id, param) {
 
-      let arr = sqlquery(datasubquery[extras.dataid], select);
-      datasubquery[elem_id] = arr;
+  let outputdataexplorer = dataout(id);
 
-      let colunas = Object.keys(arr[0]);
+  let code = `
+  
+    <style>
 
-      let constroigrid = `grid-template-columns: [init]`;
-      for (let i = 0; i < colunas.length; i++) {
-        constroigrid += ` 1fr`;
-      }
-      constroigrid += ` [fim];`
-
-      let constroihtml = `
-      
-      <style>
-
-          .tabelasql {
+          .vizshotable {
 
             width: 100%;
             background-color: var(--bg, #FFFFFF);
             color: var(--text, #000000);
             font-size: 14px;
             line-height: 16px;
-            padding: 15px;
+            padding: 0;
             gap: 0px 0px;
             display: grid;
             padding-top: 0 !important;
@@ -1295,159 +1279,75 @@ window.openquery = function (elem_id, extras) {
 
           }
 
-          .tabelaover {
-            background-color: var(--bg, #FFFFFF);
+          .maketablegridheadings {
             position: sticky;
-            grid-column: init/fim;
-            padding: 0 !important;
-            height: 17px !important;
-            top: -1px;
+            top: 0;
+            line-height: 30px;
+            align-content: center;
           }
 
-          .tabelasql div {
-          
-            padding-left: 7px;
-            padding-right: 12px;
-            text-align: left;
-            padding-top: 10px;
-            padding-bottom: 10px;
-
-              
+          .maketableitem {
+            align-content: center;
           }
 
-          .tabelasepara {
-            padding: 0 !important;
-            height: 1px !important;
-            background-color: var(--text, #000000);
-            grid-column: init/fim;
-          }
-
-          .tablehead {
-
-            position: sticky;
-            top: 15px;
+          .vars {
+            outline: none;
+            border 0;
+            height: 40px;
+            line-height: 40px;
+            font-size: 16px;
+            width: calc(100%);
+            padding-left: 10px;
+            padding-right: 10px;
             background-color: var(--grid-dot, #c7c7d1);
-            font-family: monospace;
-          
+            color: var(--text,  #1c1c22);
+            font-family: monospace; border: 0;
+            font-weight: bolder;
           }
 
-          .separahead {
+    </style>
 
-            position: sticky;
-            top: 51px;
+    <div id="datat_${param.indice}" class="vizshowtable"></div>
 
-          }
+    <input placeholder="SQL Query" id="datatcmd_${param.indice}" type='text' style='outline: none; border 0; height: 40px; line-height: 25px; font-size: 16px; width: calc(100%); padding-left: 15px; padding-right: 15px; background-color: var(--grid-dot, #c7c7d1); color: var(--text,  #1c1c22); font-family: monospace; border: 0;' />
 
-      </style>
+  `;
 
-      <div class="tabelasql" style="${constroigrid}"><div class='tabelaover'></div>
-      
-      `;
+  document.getElementById(id).innerHTML = code;
+  document.getElementById(id).style.backgroundColor = "var(--bg, #FFFFFF)";
 
+   let entrada = datain(id, {
+        data: function(dados, origem){   // chamada a cada dado novo, de qualquer origem
+            // console.log(dados + " / veio de: " + origem.title);
+            // document.getElementById("recebe").innerHTML = dados;
+       
+            outputdataexplorer.send(dados);
+            document.getElementById("datat_" + param.indice).innerHTML = showtable(dados, { color: "var(--text)", backgroundColor: "var(--bg)" });
+       
+            document.getElementById("datatcmd_" + param.indice).addEventListener('keydown', (event) => {
 
-      for (let key in arr[0]) {
+                  let instruc = document.getElementById("datatcmd_" + param.indice).value.replaceAll("\"","'");
 
-        constroihtml += `<div class='tablehead'><b>${key}</b></div>`;
+                  if (event.key === 'Enter') {
 
-      }
+                      let dataresult = eval(`sqlquery(dados, \"${instruc}\")`);
 
-      constroihtml += `<div class="tabelasepara separahead"></div>`;
-
-      for (let i = 0; i < arr.length; i++) {
-
-        for (let datakey in arr[0]) {
-
-          constroihtml += `<div>${arr[i][datakey]}</div>`;
-
-        }
-
-        constroihtml += `<div class="tabelasepara"></div>`;
-
-      }
-    
-      outputquery.send(arr);
-
-      constroihtml += `</div>
-                      <input placeholder="SQL Query" id="subqueryrunner_${elem_id}" type='text' style='outline: none; border 0; height: 40px; line-height: 25px; font-size: 16px; width: calc(100%); padding-left: 15px; padding-right: 15px; background-color: var(--grid-dot, #c7c7d1); color: var(--text,  #1c1c22); font-family: monospace; border: 0;' />
-                      `;
-
-      document.getElementById(elem_id).innerHTML = constroihtml;
-      document.getElementById(elem_id).style.backgroundColor = "var(--bg, #FFFFFF)";
-
-      document.getElementById("subqueryrunner_" + elem_id).addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
+                      datatqueryexec(dataresult, "DataT " + param.indice);
           
-          // AQUI
-          internalsql(elem_id, document.getElementById("subqueryrunner_" + elem_id).value, "Query " + indice)
+                  }
+            });
+       
 
         }
-      });
-
-  }
-  
-  
-
-  
-
-}
-
-let querywindows = 1;
-
-window.sql = function (googlesheet, select, conecta) {
-  rundoc("Query " + querywindows, "openquery", { "sheet": googlesheet, "query": select, "indice": querywindows });
-  if (typeof conecta != "undefined" && conecta != null && conecta != "") {
-    connect("Query " + querywindows, conecta);
-  }
-  center("Query " + querywindows);
-  querywindows++;
-
-}
-
-window.internalsql = function (id, select, conecta) {
-  rundoc("Query " + querywindows, "openquery", { "dataid": id, "query": select, "indice": querywindows });
-  if (typeof conecta != "undefined" && conecta != null && conecta != "") {
-    connect("Query " + querywindows, conecta);
-  }
-  querywindows++;
-
-}
-
-let datasetwindows = 1;
-let dataseturls = [];
-
-window.opendataset = function (id, p) {
-  
-  let preview = p.googlesheet.replace("edit", "htmlview");
-  let codigohtml = `<iframe frameborder='0' src='${preview}' style='width: calc(100%); padding: 15px; height: calc(100% - 45px);'></iframe><input placeholder="SQL Query" id="queryrunner${p.indice}" type='text' style='outline: none; border 0; height: 41px; line-height: 25px; font-size: 16px; width: calc(100%); padding-left: 15px; padding-right: 15px; background-color: var(--grid-dot, #c7c7d1); color: var(--text,  #1c1c22); font-family: monospace; border: 0;' />`;
-  
-  document.getElementById(id).innerHTML = codigohtml;
-
-  document.getElementById("queryrunner" + p.indice).addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        sql(dataseturls[p.indice], document.getElementById("queryrunner" + p.indice).value, "Dataset " + p.indice);
-
-      }
     });
+
 }
 
-window.dataset = function (u, ltitulo) {
-  /* run("Dataset " + datasetwindows, "opendataset", { googlesheet: u, indice: datasetwindows}); */
 
-  let url = "https://docs.google.com/spreadsheets/d/1FbY8hPtM8IxEJ26ybMZHpMrHdk-LEm1yuYPiFVwF94U/edit?gid=0#gid=0";
-  if (typeof u != 'undefined' && u != null && u != '') {
-    url = u;
-  }
 
-  let conecta = "";
-  if (typeof ltitulo != 'undefined' && ltitulo != null && ltitulo != '') {
-    conecta = ltitulo;
-  }
 
-  sql(url, "select *", conecta);
 
-  dataseturls[datasetwindows] = url;
-  datasetwindows++;
-}
+
 
 window.regex = function () {
     newidoc('https://regexr.com/', 'Regexr');
