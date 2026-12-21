@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script src="https://datat.vercel.app/basicsmin.js"></script>
-<title>Ominigraph</title>
+<title>Omnigraph</title>
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" type="image/x-icon" href="omnigraph2.ico">
 <script>
@@ -1383,6 +1383,17 @@ pontos e das janelas. Devolve uma Promise que se resolve quando o fundo novo est
 <p>O mesmo que <code>setBackground</code>, com transição (padrão: 400 ms). De cor para cor, a própria cor é
 interpolada; nos outros casos o fundo novo, já carregado, surge por cima do anterior, do transparente ao opaco, e o
 anterior some junto quando o novo pode ter transparência. Também responde por <code>transitBackground</code>.</p>
+<p>Um padrão (imagem pequena repetida) acompanha o pan do canvas, como se estivesse desenhado nele; o zoom não
+muda o tamanho do padrão, para não quebrar o encaixe das peças.</p>
+<code class="sig">movingBackground(deslocamento, revert)</code>
+<p>Liga um efeito de movimento: quando o canvas se move, a imagem ou o padrão do fundo se desloca um pouco no sentido
+oposto e, quando o movimento para, volta suavemente ao lugar. <code>deslocamento</code> é o máximo, em px (padrão: 40).
+Com <code>revert</code> igual a <code>true</code>, o fundo se desloca no mesmo sentido do canvas; com <code>false</code> ou
+sem esse valor, no sentido oposto. Também aceita só <code>movingBackground(true)</code>, mantendo o deslocamento atual.
+A imagem passa a ser aplicada maior que a tela, com essa margem, para a borda nunca aparecer. Não afeta cor, gradiente
+nem vídeo. Continua valendo quando o fundo é trocado.</p>
+<code class="sig">noMovingBackground()</code>
+<p>Desliga o efeito; o fundo volta ao tamanho da tela.</p>
 <hr>
 <h4>Widgets (janelas flutuantes)</h4>
 <code class="sig">widget(título, w, h, x, y)</code>
@@ -3295,6 +3306,84 @@ janela State aberta, ela própria aparece no texto como <code>state(...)</code>.
       });
     };
     window.transitBackground = window.transitionBackground; // nome curto, mesmo efeito
+
+    // ---- o fundo acompanha o canvas ----
+    // padrão (imagem pequena repetida): o desenho se desloca junto com o pan, como se estivesse no canvas
+    // (o zoom não muda o tamanho do padrão, para não quebrar o encaixe das peças).
+    // movingBackground(): imagem e padrão se deslocam um pouco no sentido oposto ao movimento do canvas e,
+    // quando o movimento para, voltam suavemente ao lugar. A imagem é aplicada maior que a tela (com uma
+    // margem do tamanho do deslocamento máximo) para a borda nunca aparecer.
+    var mv = { on: false, max: 40, dir: -1, ox: 0, oy: 0, vx: 0, vy: 0, lx: null, ly: null, lz: null, raf: 0 };
+    var MV_GAIN = 3;       // quanto da velocidade (px por quadro) vira deslocamento
+    var MV_FOLLOW = 0.12;  // suavidade com que o fundo persegue o alvo (e volta ao lugar)
+
+    function bgItems() { var L = document.getElementById('bgLayer'); return L ? [].slice.call(L.children) : []; }
+    function bgNeedsLoop(items) {
+      return mv.on || items.some(function (it) { return it.dataset.kind === 'pattern'; });
+    }
+    function setIf(el, prop, val) { if (el.style[prop] !== val) el.style[prop] = val; }
+
+    function bgTick() {
+      mv.raf = 0;
+      var items = bgItems();
+      var needs = bgNeedsLoop(items);
+      var sx = pan.x * zoom, sy = pan.y * zoom; // onde a origem do canvas está na tela
+      if (mv.on) {
+        var dx = 0, dy = 0;
+        if (mv.lx !== null && mv.lz === zoom) { dx = sx - mv.lx; dy = sy - mv.ly; } // mudança de zoom não conta como movimento
+        mv.vx = mv.vx * 0.8 + dx * 0.2;
+        mv.vy = mv.vy * 0.8 + dy * 0.2;
+        // dir -1: o fundo vai no sentido oposto ao do canvas; +1 (revert): no mesmo sentido
+        var tx = Math.max(-mv.max, Math.min(mv.max, mv.dir * mv.vx * MV_GAIN));
+        var ty = Math.max(-mv.max, Math.min(mv.max, mv.dir * mv.vy * MV_GAIN));
+        mv.ox += (tx - mv.ox) * MV_FOLLOW;
+        mv.oy += (ty - mv.oy) * MV_FOLLOW;
+        if (Math.abs(mv.ox) < 0.05 && Math.abs(tx) < 0.05) mv.ox = 0;
+        if (Math.abs(mv.oy) < 0.05 && Math.abs(ty) < 0.05) mv.oy = 0;
+      } else { mv.ox = mv.oy = mv.vx = mv.vy = 0; }
+      mv.lx = sx; mv.ly = sy; mv.lz = zoom;
+      items.forEach(function (it) {
+        var k = it.dataset.kind;
+        var movable = mv.on && (k === 'image' || k === 'pattern');
+        var M = movable ? mv.max : 0;
+        setIf(it, 'left', -M + 'px'); setIf(it, 'top', -M + 'px');
+        setIf(it, 'right', 'auto'); setIf(it, 'bottom', 'auto');
+        setIf(it, 'width', 'calc(100% + ' + (2 * M) + 'px)');
+        setIf(it, 'height', 'calc(100% + ' + (2 * M) + 'px)');
+        setIf(it, 'transform', movable ? 'translate3d(' + mv.ox.toFixed(2) + 'px,' + mv.oy.toFixed(2) + 'px,0)' : '');
+        if (k === 'pattern') setIf(it, 'backgroundPosition', (sx + M).toFixed(1) + 'px ' + (sy + M).toFixed(1) + 'px');
+      });
+      // sem padrão e com o efeito desligado: os estilos acima já voltaram ao normal; o laço para aqui
+      if (!needs) { mv.lx = mv.ly = mv.lz = null; return; }
+      mv.raf = requestAnimationFrame(bgTick);
+    }
+    function bgLoop() { if (!mv.raf) mv.raf = requestAnimationFrame(bgTick); }
+    // liga o laço sempre que um fundo novo entra (setBackground / transitionBackground)
+    var bgObs = null;
+    function watchLayer() {
+      var L = document.getElementById('bgLayer');
+      if (L && !bgObs) { bgObs = new MutationObserver(bgLoop); bgObs.observe(L, { childList: true }); bgLoop(); }
+    }
+    var _set = window.setBackground, _trans = window.transitionBackground;
+    function after(r) { watchLayer(); bgLoop(); return r; }
+    window.setBackground = function (v) { var p = _set(v); after(); return p.then(after); };
+    window.transitionBackground = function (v, ms) { var p = _trans(v, ms); after(); return p.then(after); };
+    window.transitBackground = window.transitionBackground;
+
+    // movingBackground([deslocamentoMáximo [, revert]]) liga o efeito (padrão: 40 px, sentido oposto ao canvas);
+    // revert = true inverte: o fundo se desloca no mesmo sentido do canvas. noMovingBackground() desliga
+    window.movingBackground = function (max, revert) {
+      if (typeof max === 'boolean' && revert === undefined) { revert = max; max = undefined; } // movingBackground(true)
+      if (typeof max === 'number' && isFinite(max) && max >= 0) mv.max = Math.round(max);
+      mv.dir = revert === true ? 1 : -1;
+      mv.on = true;
+      watchLayer(); bgLoop();
+      return mv.max;
+    };
+    window.noMovingBackground = function () {
+      mv.on = false;
+      watchLayer(); bgLoop();
+    };
   })();
 
   // ---- buscar / localizar janela ----
