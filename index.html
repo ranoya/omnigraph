@@ -4364,6 +4364,12 @@ Incluir no início:
 
 */
 
+let loadscript = function(url) {
+  let scrjs = document.createElement("script");
+  scrjs.src = url;
+  document.body.appendChild(scrjs);
+}
+
       nodev();
 
 
