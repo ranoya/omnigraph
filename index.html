@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script src="https://datat.vercel.app/basicsmin.js"></script>
-<title>Omnigraph</title>
+<title>Ominigraph</title>
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" type="image/x-icon" href="omnigraph2.ico">
 <script>
@@ -1367,6 +1367,14 @@ cair sobre o bloco de controles ou a barra de comando, ele se desloca para o lad
 Tamanho: o mapa tem a mesma proporção da janela do navegador e se ajusta quando ela muda; o lado maior mede 200 px
 (numa tela deitada, 200 px de largura; num celular em pé, 200 px de altura e largura menor).
 Some enquanto houver janela maximizada; widgets não aparecem nele.</p>
+<code class="sig">miniMapLayers</code>
+<p>Lista de camadas extras do mapa, para que um artefato desenhe coisas próprias nele (ex.: um jogo mostrando seus
+asteroides). Cada item é uma função, chamada a cada quadro, que devolve <code>null</code> ou
+<code>{ area:{x,y,w,h}, marcas:[{ x, y, r, min, cor, alfa, forma, ang }] }</code>, tudo em coordenadas do canvas.
+A <code>area</code> entra no enquadramento do mapa. Cada marca é um círculo de raio <code>r</code> (com mínimo de
+<code>min</code> px no mapa), ou, com <code>forma:'nave'</code>, uma seta apontando para o ângulo <code>ang</code> (em
+radianos), ou, com <code>forma:'disco'</code>, uma elipse achatada. Ex.:
+<code>miniMapLayers.push(function(){ return { marcas:[{ x:0, y:0, r:40, cor:'tomato' }] }; })</code>.</p>
 <code class="sig">noMiniMap()</code>
 <p>Retira o mapa da tela.</p>
 <hr>
@@ -2914,6 +2922,25 @@ janela State aberta, ela própria aparece no texto como <code>state(...)</code>.
     return { k: k, ox: MM_PAD + 1 + (iw - bw * k) / 2 - x0 * k, oy: MM_PAD + 1 + (ih - bh * k) / 2 - y0 * k };
   }
 
+  // miniMapLayers: camadas extras do mapa, para que janelas desenhem coisas próprias nele (ex.: um jogo mostrando
+  // seus asteroides). Cada item é uma função que devolve null ou
+  // { area:{x,y,w,h}, marcas:[{ x, y, r, min, cor, alfa, forma, ang }] }, em coordenadas do canvas. A area entra no
+  // enquadramento do mapa; forma: 'nave' (seta na direção ang), 'disco' ou, sem ela, um círculo de raio r (mínimo de min px)
+  window.miniMapLayers = window.miniMapLayers || [];
+  function mmMarks(ctx, T, marcas){
+    marcas.forEach(function(m){
+      var x = m.x * T.k + T.ox, y = m.y * T.k + T.oy;
+      ctx.globalAlpha = m.alfa || 1; ctx.fillStyle = m.cor; ctx.beginPath();
+      if (m.forma === 'nave'){
+        var c = Math.cos(m.ang), s = Math.sin(m.ang);
+        [[6,0],[-4,-3.8],[-2,0],[-4,3.8]].forEach(function(p){ ctx.lineTo(x + p[0]*c - p[1]*s, y + p[0]*s + p[1]*c); });
+      } else if (m.forma === 'disco'){ ctx.ellipse(x, y, 5, 2.4, 0, 0, 6.2832); }
+      else ctx.arc(x, y, Math.max(m.min || 1, m.r * T.k), 0, 6.2832);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
   function mmDraw(force){
     if (!mm) return;
     var hide = maximizedCount > 0;
@@ -2925,13 +2952,15 @@ janela State aberta, ela própria aparece no texto como <code>state(...)</code>.
       var r = mmCanvasRectOf(w); if (r) rects.push(r);
     });
     var view = mmView();
+    var extra = window.miniMapLayers.map(function(f){ try { return f(); } catch (e){ return null; } }).filter(Boolean);
+    if (extra.length) force = true; // as camadas se movem a cada quadro
     var cs = getComputedStyle(mm.el);
     var muted = cs.getPropertyValue('--muted').trim() || '#888';
     var accent = cs.getPropertyValue('--accent').trim() || '#4a7dff';
     var sig = JSON.stringify([rects, view, muted, accent, viewport.clientWidth, viewport.clientHeight, MM_W, MM_H]);
     if (!force && sig === mm.sig) return;
     mm.sig = sig;
-    if (!mm.drag) mm.T = mmComputeT(rects, view);
+    if (!mm.drag) mm.T = mmComputeT(rects.concat(extra.map(function(c){ return c.area; }).filter(Boolean)), view);
     var T = mm.T, ctx = mm.ctx, dpr = window.devicePixelRatio || 1;
     if (mm.cv.width !== Math.round(MM_W * dpr) || mm.cv.height !== Math.round(MM_H * dpr)) {
       mm.cv.width = Math.round(MM_W * dpr); mm.cv.height = Math.round(MM_H * dpr);
@@ -2947,6 +2976,7 @@ janela State aberta, ela própria aparece no texto como <code>state(...)</code>.
       ctx.globalAlpha = 0.9;  ctx.strokeRect(x + 0.5, y + 0.5, Math.max(1, w - 1), Math.max(1, h - 1));
     });
     ctx.globalAlpha = 1;
+    extra.forEach(function(c){ mmMarks(ctx, T, c.marcas || []); });
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.5;
     var vx = view.x * T.k + T.ox, vy = view.y * T.k + T.oy;
