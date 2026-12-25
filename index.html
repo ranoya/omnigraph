@@ -231,6 +231,20 @@ $_GET = [];
   #viewControls button:hover{background:var(--panel-border);}
   #zoomLabel{font-size:11px; color:var(--muted); padding:2px 0; text-align:center;}
   #viewControls hr{width:100%; border:none; border-top:1px solid var(--panel-border); margin:3px 0;}
+  /* getPosition(): painel com w, h, x, y de uma janela */
+  .win .gp-body{ padding:14px 16px 12px !important; box-sizing:border-box; overflow:auto; font-size:13px; color:var(--text); }
+  .gp-title{ font-weight:600; margin-bottom:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .gp-grid{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:12px; }
+  .gp-grid div{ background:var(--win-header); border:1px solid var(--win-border); border-radius:6px; padding:5px 8px; display:flex; flex-direction:column; }
+  .gp-grid span{ color:var(--muted); font-size:11px; }
+  .gp-grid b{ font:600 15px/1.3 ui-monospace,Menlo,Consolas,monospace; }
+  .gp-row{ display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; padding:5px 0; border-top:1px solid var(--win-border); }
+  .gp-label{ color:var(--muted); font-size:11.5px; white-space:nowrap; }
+  .gp-val{ font:12px/1.4 ui-monospace,Menlo,Consolas,monospace; overflow-wrap:anywhere; user-select:text; }
+  .gp-copy{ font:11px system-ui,sans-serif; color:var(--text); background:var(--win-header); border:1px solid var(--win-border); border-radius:4px; padding:2px 7px; cursor:pointer; }
+  .gp-copy:hover{ border-color:var(--accent); }
+  .gp-note{ color:var(--muted); font-size:11.5px; padding-top:7px; border-top:1px solid var(--win-border); }
+  .gp-closed{ color:var(--muted); padding:20px 0; text-align:center; }
   /* miniMap(): mapa reduzido (lado maior 200 px, proporção da janela), no mesmo plano dos controles */
   #miniMap{ position:fixed; z-index:9999; width:200px; height:125px; box-sizing:border-box;
     background:var(--panel); border:1px solid var(--panel-border); border-radius:8px; overflow:hidden;
@@ -1353,6 +1367,15 @@ maximizada, vale para o tamanho/posição que ela recupera ao restaurar.</p>
 <p>Torna o fundo do ambiente transparente, para integrar melhor quando o Canvas Infinito é embutido sobre outra interface.</p>
 <code class="sig">setOpaqueBackground()</code>
 <p>Devolve o fundo do ambiente à cor sólida do tema atual.</p>
+<hr>
+<h4>Posição</h4>
+<code class="sig">getPosition(título)</code>
+<p>Abre, como widget, uma janela "doc" com a posição e o tamanho da janela indicada: <code>w</code>, <code>h</code>,
+<code>x</code> e <code>y</code> separados; a sequência <code>w, h, x, y</code>; a instrução <code>setPosition(...)</code>
+pronta; e, se a janela foi aberta pela barra de comando, a instrução que a criou, com a posição atual no lugar da
+original. Cada linha tem um botão para copiar. Os valores se atualizam sozinhos quando a janela é movida ou
+redimensionada. Mesma geometria do <code>savestate()</code>: janela maximizada vale pelo tamanho restaurado e widget
+vale pelo equivalente no canvas. Devolve <code>{ w, h, x, y }</code>.</p>
 <hr>
 <h4>Mapa</h4>
 <code class="sig">miniMap(posição)</code>
@@ -3975,6 +3998,100 @@ janela State aberta, ela própria aparece no texto como <code>state(...)</code>.
     return win;
   }
   window.state = state; // pode ser chamado pelo console do navegador também
+
+  // ---- getPosition(título): widget "doc" com w, h, x, y de uma janela, sempre atualizado ----
+  // mesma geometria que o savestate() grava: janela maximizada vale pelo tamanho restaurado; widget vale pelo
+  // equivalente no canvas
+  function winGeo(win){
+    var geo = (win.classList.contains('maximized') && win._restore) ? win._restore : win.style;
+    if (win._isWidget) geo = widgetCanvasGeo(win);
+    return { w: Math.round(parseFloat(geo.width)), h: Math.round(parseFloat(geo.height)),
+             x: Math.round(parseFloat(geo.left)), y: Math.round(parseFloat(geo.top)) };
+  }
+  // comando da barra que criou a janela, reescrito com a geometria atual (null se a janela não veio da barra)
+  function creationCommand(win, g){
+    for (var i = commandLog.length - 1; i >= 0; i--){
+      var e = commandLog[i];
+      if (!e.createdWins || e.createdWins.indexOf(win) === -1) continue;
+      var raw = e.raw.replace(/;?\s*$/, ';');
+      var parsed = extractSingleCall(raw);
+      var n = parsed ? CREATOR_ARG_COUNTS[parsed.fnName] : undefined;
+      if (e.createdWins.length === 1 && typeof n === 'number'){
+        var lead = splitTopLevelArgs(parsed.argsStr).slice(0, n);
+        return { text: parsed.fnName + '(' + lead.concat([g.w, g.h, g.x, g.y]).join(', ') + ');', updated: true };
+      }
+      return { text: raw, updated: false }; // função criadora desconhecida, ou o comando criou várias janelas
+    }
+    return null;
+  }
+
+  var gpViews = {}; // título da janela observada -> { win, target, timer, last }
+  window.__getPositionView = function(id, p){
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.classList.add('gp-body');
+    var v = gpViews[p.alvo];
+    if (!v) return;
+    v.body = el;
+    el.addEventListener('click', function(e){
+      var b = e.target.closest('.gp-copy');
+      if (!b) return;
+      var txt = b.getAttribute('data-copy');
+      var done = function(){ b.textContent = 'copiado'; setTimeout(function(){ b.textContent = 'copiar'; }, 1200); };
+      try { navigator.clipboard.writeText(txt).then(done, function(){ b.textContent = 'falhou'; }); } catch (err){ b.textContent = 'falhou'; }
+    });
+  };
+  function gpEsc(s){ return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function gpRow(label, value, copyable){
+    return '<div class="gp-row"><span class="gp-label">' + label + '</span><code class="gp-val">' + gpEsc(value) + '</code>' +
+      (copyable ? '<button class="gp-copy" data-copy="' + gpEsc(value) + '">copiar</button>' : '') + '</div>';
+  }
+  function gpRender(titulo){
+    var v = gpViews[titulo];
+    if (!v) return;
+    if (!v.win.isConnected){ clearInterval(v.timer); delete gpViews[titulo]; return; } // o widget foi fechado
+    if (!v.body) return;
+    if (!v.target.isConnected){
+      if (v.last !== 'closed'){ v.last = 'closed'; v.body.innerHTML = '<div class="gp-closed">A janela “' + gpEsc(titulo) + '” foi fechada.</div>'; }
+      return;
+    }
+    var g = winGeo(v.target);
+    var cmd = creationCommand(v.target, g);
+    var sig = JSON.stringify([g, cmd]);
+    if (sig === v.last) return; // nada mudou: não mexe no DOM
+    v.last = sig;
+    var seq = g.w + ', ' + g.h + ', ' + g.x + ', ' + g.y;
+    var html = '<div class="gp-title">' + gpEsc(titulo) + '</div>' +
+      '<div class="gp-grid">' +
+        '<div><span>w</span><b>' + g.w + '</b></div><div><span>h</span><b>' + g.h + '</b></div>' +
+        '<div><span>x</span><b>' + g.x + '</b></div><div><span>y</span><b>' + g.y + '</b></div>' +
+      '</div>' +
+      gpRow('w, h, x, y', seq, true) +
+      gpRow('setPosition', 'setPosition(' + JSON.stringify(titulo) + ', ' + seq + ');', true);
+    if (cmd) html += gpRow(cmd.updated ? 'criação' : 'criação (como digitada)', cmd.text, true);
+    else html += '<div class="gp-note">Instrução de criação indisponível: esta janela não foi aberta pela barra de comando.</div>';
+    if (v.target._isWidget) html += '<div class="gp-note">É um widget: os valores são o equivalente no canvas.</div>';
+    v.body.innerHTML = html;
+  }
+  function getPosition(titulo){
+    var target = findWindowByName(titulo);
+    if (!target){ console.warn('getPosition: janela "' + titulo + '" não encontrada.'); return null; }
+    var g = winGeo(target);
+    var v = gpViews[titulo];
+    if (v && v.win.isConnected){ bringToFront(v.win); return g; } // já há um painel para essa janela
+    var name = 'Posição · ' + titulo;
+    v = gpViews[titulo] = { target: target, win: null, body: null, last: null, timer: 0 };
+    var before = windows.length;
+    rundoc(name, '__getPositionView', { alvo: titulo }, 380, 300);
+    v.win = windows[windows.length - 1] && windows.length > before ? windows[windows.length - 1] : findWindowByName(name);
+    if (!v.win){ delete gpViews[titulo]; return g; }
+    // vira widget, no alto à direita da tela (fora do bloco de controles)
+    widget(name, 380, 300, Math.max(8, window.innerWidth - 380 - 72), 64);
+    gpRender(titulo);
+    v.timer = setInterval(function(){ gpRender(titulo); }, 100); // acompanha mover/redimensionar, inclusive durante o arrasto
+    return g;
+  }
+  window.getPosition = getPosition; // pode ser chamado pelo console do navegador também
 
   // ---- barra de comandos como janela (superdevmode), barra original (devmode) e sem barra (nodev) ----
   var cmdHistory = []; // { text, ok, err }: tudo o que foi digitado, em ordem (inclusive o que deu erro)
